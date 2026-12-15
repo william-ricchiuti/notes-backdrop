@@ -32,6 +32,15 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
   `com.williamricchiuti.notesbackdrop`), with a new icon. It was called Constellate during
   development, and Vault Wallpaper before that. 1.0.0-beta.1 was published briefly as Vault
   Wallpaper (2026-11-09) and then withdrawn; nothing was released as Constellate.
+- The Obsidian companion plugin's id is now `notes-backdrop` (folder
+  `.obsidian/plugins/notes-backdrop/`). The app still reads the old `constellate` folder, so
+  an existing install keeps working; if both are present the newer state wins.
+- The settings window's light/dark choice starts at its default once (its storage key and
+  the new bundle id both changed).
+- Unchanged on purpose: the `VW_` environment variables (`VW_VAULT`, `VW_SPAN`,
+  `VW_NO_ALERT` and the build and release scripts' `VW_*` settings) keep their names, so
+  scripts that set them need no change. The internal crates keep their names (`vw-core`,
+  `vw-render`, `vw-dump`).
 - First launch copies an existing Constellate install's settings, presets, layout and
   update preferences to the new places (copied, never moved or deleted), and says so if
   Constellate is still running.

@@ -472,7 +472,7 @@ still includes the layout settling. Single runs: treat differences under ~10% as
 
 ### Phase 9: Obsidian plugin (S–M, optional) — built: `obsidian-plugin/`, `vw_core::presence`
 **You get:** the wallpaper knows what you are doing in Obsidian.
-- A small plugin that writes a state file inside the vault (`.obsidian/plugins/constellate/state.json`)
+- A small plugin that writes a state file inside the vault (`.obsidian/plugins/notes-backdrop/state.json`; `constellate` before the rename, still read)
   that the app already watches. No port. Contents: the note you have open, plus Obsidian's own resolved
   links when available.
 - Features: highlight the open note and its neighbourhood, pulse on save, exact link resolution.

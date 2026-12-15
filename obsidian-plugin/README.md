@@ -9,7 +9,7 @@ note.
 There is no port and no network. The plugin writes one small file inside your vault:
 
 ```
-<vault>/.obsidian/plugins/constellate/state.json
+<vault>/.obsidian/plugins/notes-backdrop/state.json
 ```
 
 and the app watches it. Without the plugin, or when Obsidian is closed, the wallpaper
@@ -31,13 +31,18 @@ This produces `main.js` next to `manifest.json`.
 
 This plugin is not in the Obsidian community store. Copy it into the vault yourself:
 
-1. Make the folder `<vault>/.obsidian/plugins/constellate/`. The folder name
-   must be exactly `constellate` (the plugin id): the app looks for the state file there.
+1. Make the folder `<vault>/.obsidian/plugins/notes-backdrop/`. The folder name
+   must be exactly `notes-backdrop` (the plugin id): the app looks for the state file there.
 2. Copy `main.js` and `manifest.json` into it.
 3. In Obsidian: Settings → Community plugins. Turn off Restricted mode if it is on,
    then enable **Notes Backdrop** (use the refresh button if it doesn't show up).
 4. Open a note. `state.json` appears in the plugin folder, and the wallpaper app
    (pointed at the same vault) highlights the note within a fraction of a second.
+
+**Installed it before the rename?** Its folder is `.obsidian/plugins/constellate/`. The app
+still reads the state file there, so it keeps working. To move to the new id, make the
+`notes-backdrop` folder as above, copy in the new `main.js` and `manifest.json`, enable it,
+then turn off and remove the old `constellate` plugin in Obsidian.
 
 To try it without touching your real vault, copy the vault first and point both
 Obsidian (Open folder as vault) and the app (`--vault <copy>`, or Choose Vault…) at
