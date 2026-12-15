@@ -36,6 +36,14 @@ brew install --cask william-ricchiuti/tap/notes-backdrop
 
 Updates come from the app itself (Check for Updates…), so `brew upgrade` leaves it alone.
 
+### Coming from Constellate
+
+The first time Notes Backdrop opens, it copies Constellate's settings, custom presets and
+layout from `~/Library/Application Support/Constellate/` and leaves the originals where they
+are. If Constellate is still running it says so: quit it and move `Constellate.app` to the
+Bin. Turn **Start at Login** on again if you used it. Pictures you exported stay in
+`~/Pictures/Constellate/`.
+
 ## First run
 
 The first time it opens, Notes Backdrop asks you to choose a folder: your notes folder (an

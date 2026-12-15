@@ -1,0 +1,220 @@
+//! First launch after the rename: Notes Backdrop was called Constellate, with the bundle id
+//! `com.williamricchiuti.vaultwallpaper`. This copies that install's settings to the new
+//! places once. It only ever copies: the old folder and the old preferences are left exactly
+//! as they were, so going back to the old app loses nothing.
+//!
+//! - `~/Library/Application Support/Constellate/` → `~/Library/Application Support/Notes Backdrop/`
+//!   (config, custom presets, layout cache), only while the new folder has no `config.json`.
+//! - The old preferences domain (Sparkle's update-check choices) → the new one, only while
+//!   the new one is empty.
+//!
+//! The App Store build is sandboxed: its container is new with the new bundle id, and it can't
+//! read the old one, so it skips all of this. (Only test builds of it ever existed.)
+//!
+//! Not migrated: exported PNGs stay in `~/Pictures/Constellate/` (they're the user's files);
+//! Start at Login belongs to the old app and has to be turned on again; the settings window's
+//! light/dark choice lives in WebKit storage keyed by the old bundle id.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use objc2_app_kit::NSRunningApplication;
+use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
+
+/// The old app's bundle id (Constellate, and Vault Wallpaper before it).
+pub const OLD_BUNDLE_ID: &str = "com.williamricchiuti.vaultwallpaper";
+/// The old app's folder in `~/Library/Application Support`.
+pub const OLD_APP_DIR: &str = "Constellate";
+/// The old app's name, for the messages.
+const OLD_NAME: &str = "Constellate";
+/// Written into the new folder once the copy has been tried, so it runs only once.
+pub const MARKER: &str = ".migrated-from-constellate";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// No old folder: nothing to do (and no marker written, so a later old install still counts).
+    NoOldData,
+    /// The marker is there: done on an earlier launch.
+    AlreadyDone,
+    /// The new folder already had a config, so nothing was copied; the marker is written.
+    NewConfigExists,
+    /// These files were copied (paths relative to the folder).
+    Copied(Vec<PathBuf>),
+}
+
+/// Copies everything in `old` that `new` doesn't have yet into `new`, once. Never removes or
+/// changes anything in `old`, and never overwrites a file in `new`. Symlinks are skipped.
+pub fn copy_support(old: &Path, new: &Path) -> io::Result<Outcome> {
+    if new.join(MARKER).exists() {
+        return Ok(Outcome::AlreadyDone);
+    }
+    if !old.is_dir() {
+        return Ok(Outcome::NoOldData);
+    }
+    fs::create_dir_all(new)?;
+    let outcome = if new.join("config.json").exists() {
+        Outcome::NewConfigExists
+    } else {
+        let mut copied = Vec::new();
+        copy_tree(old, new, Path::new(""), &mut copied)?;
+        Outcome::Copied(copied)
+    };
+    let note = match &outcome {
+        Outcome::Copied(files) => format!("copied from {} on first launch: {}\n", old.display(), files.len()),
+        _ => format!("not copied from {}: this folder already had a config.json\n", old.display()),
+    };
+    fs::write(new.join(MARKER), note)?;
+    Ok(outcome)
+}
+
+fn copy_tree(old_root: &Path, new_root: &Path, rel: &Path, copied: &mut Vec<PathBuf>) -> io::Result<()> {
+    let mut entries: Vec<_> = fs::read_dir(old_root.join(rel))?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let rel = rel.join(entry.file_name());
+        let kind = entry.file_type()?;
+        let target = new_root.join(&rel);
+        if kind.is_dir() {
+            fs::create_dir_all(&target)?;
+            copy_tree(old_root, new_root, &rel, copied)?;
+        } else if kind.is_file() && !target.exists() {
+            // Copy to a temporary name first, so a half-written file is never taken as real.
+            let tmp = target.with_extension("migrating.tmp");
+            fs::copy(entry.path(), &tmp)?;
+            fs::rename(&tmp, &target)?;
+            copied.push(rel);
+        }
+    }
+    Ok(())
+}
+
+/// Copies the old preferences domain into this app's, if this app's is still empty.
+/// Returns whether it copied. Does nothing when not running from a bundle (cargo run).
+fn copy_preferences() -> bool {
+    let Some(new_id) = NSBundle::mainBundle().bundleIdentifier() else { return false };
+    if new_id.to_string() == OLD_BUNDLE_ID {
+        return false;
+    }
+    let defaults = NSUserDefaults::standardUserDefaults();
+    if defaults.persistentDomainForName(&new_id).is_some_and(|d| d.count() > 0) {
+        return false;
+    }
+    match defaults.persistentDomainForName(&NSString::from_str(OLD_BUNDLE_ID)) {
+        Some(old) if old.count() > 0 => {
+            // SAFETY: the dictionary came from persistentDomainForName, so its types are right.
+            unsafe { defaults.setPersistentDomain_forName(&old, &new_id) };
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Whether the old app is running right now.
+fn old_app_running() -> bool {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(OLD_BUNDLE_ID)).count() > 0
+}
+
+/// Runs the one-time migration for the default config location `new_dir`, then warns if the
+/// old app is still running. Call it before the config is loaded.
+pub fn run(new_dir: &Path) {
+    if crate::bookmark::sandboxed() {
+        return;
+    }
+    let Some(new_parent) = new_dir.parent() else { return };
+    let old_dir = new_parent.join(OLD_APP_DIR);
+    let first = !new_dir.join(MARKER).exists();
+    let outcome = copy_support(&old_dir, new_dir);
+    let prefs = first && matches!(outcome, Ok(Outcome::Copied(_)) | Ok(Outcome::NewConfigExists)) && copy_preferences();
+    match &outcome {
+        Ok(Outcome::Copied(files)) => {
+            eprintln!("migrate: copied {} file(s) from {} (prefs: {prefs})", files.len(), old_dir.display());
+            crate::desktop::notice(
+                &format!("Your {OLD_NAME} settings were copied"),
+                &format!(
+                    "{OLD_NAME} is now called Notes Backdrop. Your settings, presets and layout were copied \
+                     from {OLD_NAME}; its own files were left where they were. If you used Start at Login, \
+                     turn it on again from the menu-bar icon."
+                ),
+            );
+        }
+        Ok(_) => {}
+        Err(e) => eprintln!("migrate: could not copy {}: {e}", old_dir.display()),
+    }
+    if old_app_running() {
+        crate::desktop::notice(
+            &format!("{OLD_NAME} is still running"),
+            &format!(
+                "Notes Backdrop replaces {OLD_NAME}. Quit {OLD_NAME} from its menu-bar icon, then move \
+                 {OLD_NAME}.app from Applications to the Bin, so the two don't both draw the wallpaper."
+            ),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(p: &Path, text: &str) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn copies_everything_once_and_leaves_the_old_folder_alone() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join(OLD_APP_DIR), t.path().join("Notes Backdrop"));
+        write(&old.join("config.json"), r#"{"vaultPath":"/v"}"#);
+        write(&old.join("custom-presets.json"), "[]");
+        write(&old.join("sub/x.bin"), "x");
+
+        let got = copy_support(&old, &new).unwrap();
+        assert_eq!(
+            got,
+            Outcome::Copied(vec!["config.json".into(), "custom-presets.json".into(), PathBuf::from("sub/x.bin")])
+        );
+        assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), r#"{"vaultPath":"/v"}"#);
+        assert!(new.join(MARKER).exists());
+        // The old files are all still there, unchanged.
+        assert_eq!(fs::read_to_string(old.join("config.json")).unwrap(), r#"{"vaultPath":"/v"}"#);
+        assert!(old.join("custom-presets.json").exists() && old.join("sub/x.bin").exists());
+        assert!(!old.join(MARKER).exists());
+
+        // Second launch: nothing more, even if the old config changed since.
+        write(&old.join("config.json"), r#"{"vaultPath":"/other"}"#);
+        assert_eq!(copy_support(&old, &new).unwrap(), Outcome::AlreadyDone);
+        assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), r#"{"vaultPath":"/v"}"#);
+    }
+
+    #[test]
+    fn never_overwrites_an_existing_new_config() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join(OLD_APP_DIR), t.path().join("Notes Backdrop"));
+        write(&old.join("config.json"), "old");
+        write(&new.join("config.json"), "new");
+        assert_eq!(copy_support(&old, &new).unwrap(), Outcome::NewConfigExists);
+        assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), "new");
+        assert!(new.join(MARKER).exists());
+        assert_eq!(fs::read_to_string(old.join("config.json")).unwrap(), "old");
+    }
+
+    #[test]
+    fn nothing_to_do_without_an_old_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let new = t.path().join("Notes Backdrop");
+        assert_eq!(copy_support(&t.path().join(OLD_APP_DIR), &new).unwrap(), Outcome::NoOldData);
+        assert!(!new.exists(), "no folder or marker is made when there's nothing to copy");
+    }
+
+    #[test]
+    fn keeps_a_file_the_new_folder_already_has() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join(OLD_APP_DIR), t.path().join("Notes Backdrop"));
+        write(&old.join("config.json"), "old config");
+        write(&old.join("layout.json"), "old layout");
+        write(&new.join("layout.json"), "new layout");
+        assert_eq!(copy_support(&old, &new).unwrap(), Outcome::Copied(vec!["config.json".into()]));
+        assert_eq!(fs::read_to_string(new.join("layout.json")).unwrap(), "new layout");
+    }
+}

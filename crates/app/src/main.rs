@@ -21,6 +21,7 @@ mod desktop;
 mod displays;
 mod import;
 mod menu;
+mod migrate;
 mod overlay;
 mod power;
 mod presence;
@@ -1593,6 +1594,12 @@ impl ApplicationHandler<AppEvent> for App {
 
 fn main() {
     let args = parse_args();
+    // Renamed from Constellate: copy its settings once, only for the default config location.
+    if config::default_path().as_deref() == Some(args.config.as_path())
+        && let Some(dir) = args.config.parent()
+    {
+        migrate::run(dir);
+    }
     let cfg = load_config(&args.config);
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)

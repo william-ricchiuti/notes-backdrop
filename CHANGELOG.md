@@ -32,6 +32,9 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
   `com.williamricchiuti.notesbackdrop`), with a new icon. It was called Constellate during
   development, and Vault Wallpaper before that. 1.0.0-beta.1 was published briefly as Vault
   Wallpaper (2026-11-09) and then withdrawn; nothing was released as Constellate.
+- First launch copies an existing Constellate install's settings, presets, layout and
+  update preferences to the new places (copied, never moved or deleted), and says so if
+  Constellate is still running.
 - **Choose Vault…** is now **Choose Folder…**, and the Open panel asks for "a notes folder or
   any folder".
 - Obsidian vaults are read exactly as before; existing configs and layouts are unchanged.
