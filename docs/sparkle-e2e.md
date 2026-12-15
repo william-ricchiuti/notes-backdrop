@@ -28,16 +28,16 @@ Nothing here touches William's Keychain, signing identity or GitHub.
      VW_SPARKLE_PUBLIC_KEY="$(cat public.b64)" packaging/build-app.sh
      VW_SIGN_IDENTITY=- packaging/sign.sh
      packaging/make-dmg.sh
-     ditto "dist/Constellate.app" "test$n.app"
+     ditto "dist/Notes Backdrop.app" "test$n.app"
    done
    ```
 
 3. **Feed for test2**, signed with the throwaway key, served on localhost:
 
    ```bash
-   mkdir serve && cp dist/Constellate-1.0.0-test2.dmg serve/
+   mkdir serve && cp dist/Notes-Backdrop-1.0.0-test2.dmg serve/
    VW_SPARKLE_KEY_FILE=private-seed.b64 VW_APPCAST_URL_PREFIX=http://127.0.0.1:8765/ \
-     packaging/make-appcast.sh serve/Constellate-1.0.0-test2.dmg --out serve/appcast.xml
+     packaging/make-appcast.sh serve/Notes-Backdrop-1.0.0-test2.dmg --out serve/appcast.xml
    python3 -m http.server 8765 --bind 127.0.0.1 --directory serve
    ```
 
@@ -48,7 +48,7 @@ Nothing here touches William's Keychain, signing identity or GitHub.
    points at a tiny vault, and the check triggered at launch:
 
    ```bash
-   open --env HOME=/tmp/vw-home --env VW_CHECK_FOR_UPDATES=1 "install/Constellate.app"
+   open --env HOME=/tmp/vw-home --env VW_CHECK_FOR_UPDATES=1 "install/Notes Backdrop.app"
    ```
 
    `VW_CHECK_FOR_UPDATES` runs the menu's Check for Updates… action once at launch. Scripts
@@ -67,7 +67,7 @@ Nothing here touches William's Keychain, signing identity or GitHub.
   leaves out `--options runtime` (and `--timestamp`) when `VW_SIGN_IDENTITY=-`. Developer ID
   builds sign the app and the framework with the same Team ID, so the release build keeps
   the hardened runtime.
-- The DMG must hold the app as `Constellate.app`. `make-dmg.sh` uses the folder name of
+- The DMG must hold the app as `Notes Backdrop.app`. `make-dmg.sh` uses the folder name of
   the app it is given, so stage a copy under that name.
 
 ## Results
@@ -115,13 +115,13 @@ Sparkle's window comes to the front.
 Same builds, key and localhost feed as above (`test1` build 9001, `test2` build 9002), plus:
 
 - **Prefs by path.** This Mac has an App Store sandbox container for the same bundle id
-  (`~/Library/Containers/com.williamricchiuti.vaultwallpaper`, from the App Store tests).
-  With it, `defaults write com.williamricchiuti.vaultwallpaper …` writes the *container's*
+  (`~/Library/Containers/com.williamricchiuti.notesbackdrop`, from the App Store tests).
+  With it, `defaults write com.williamricchiuti.notesbackdrop …` writes the *container's*
   prefs, which the unsandboxed direct build never reads, and the check silently doesn't
   happen. Write to the file path instead:
 
   ```bash
-  P=~/Library/Preferences/com.williamricchiuti.vaultwallpaper.plist
+  P=~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist
   defaults write "$P" SUEnableAutomaticChecks -bool true
   defaults write "$P" SUScheduledCheckInterval -int 60
   defaults write "$P" SULastCheckTime -date "2001-01-01 00:00:00 +0000"   # makes a check due now
@@ -132,7 +132,7 @@ Same builds, key and localhost feed as above (`test1` build 9001, `test2` build 
   path-based prefs):
 
   ```bash
-  open -n --stderr app.err "install/Constellate.app" --args \
+  open -n --stderr app.err "install/Notes Backdrop.app" --args \
     --vault "$PWD/vault" --config "$PWD/home/config.json" --cache "$PWD/home/layout.json"
   ```
 
@@ -173,7 +173,7 @@ was tested with a throwaway key made as in step 1 above (a scratch folder, never
 and the DMG from `release.sh 1.0.0-beta.1 --dry-run`:
 
 ```bash
-VW_SPARKLE_PRIVATE_KEY="$(cat seed)" packaging/make-appcast.sh dist/Constellate-1.0.0-beta.1.dmg --out a.xml
+VW_SPARKLE_PRIVATE_KEY="$(cat seed)" packaging/make-appcast.sh dist/Notes-Backdrop-1.0.0-beta.1.dmg --out a.xml
 ```
 
 - **First try: no signature, and no warning from Sparkle.** `generate_appcast` wrote the item
@@ -199,8 +199,8 @@ private half of the key whose public half is in `packaging/sparkle.env` (what
 ## Cleanup after a run
 
 Sparkle keeps its download and installer state in
-`~/Library/Caches/com.williamricchiuti.vaultwallpaper/org.sparkle-project.Sparkle/`. The
-test also uses the real preferences file `~/Library/Preferences/com.williamricchiuti.vaultwallpaper.plist`.
+`~/Library/Caches/com.williamricchiuti.notesbackdrop/org.sparkle-project.Sparkle/`. The
+test also uses the real preferences file `~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist`.
 Remove the `SU*` keys the test leaves there (`SUEnableAutomaticChecks`,
 `SUScheduledCheckInterval`, `SULastCheckTime`, `SUHasLaunchedBefore`,
 `SUUpdateGroupIdentifier`) with `defaults delete "$P" <key>`, by path as above. Both were

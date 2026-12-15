@@ -109,6 +109,18 @@ pub fn set_dock_icon(show: bool) {
 /// `VW_NO_ALERT=1` skips the alert (scripts and tests).
 pub fn fatal(message: &str, detail: &str) -> ! {
     eprintln!("fatal: {message} ({detail})");
+    alert(message, detail, "Quit");
+    std::process::exit(1)
+}
+
+/// Something to tell the user once, with an OK button; the app carries on afterwards.
+/// `VW_NO_ALERT=1` skips the alert, as for [`fatal`].
+pub fn notice(message: &str, detail: &str) {
+    eprintln!("notice: {message} ({detail})");
+    alert(message, detail, "OK");
+}
+
+fn alert(message: &str, detail: &str, button: &str) {
     if std::env::var_os("VW_NO_ALERT").is_none()
         && let Some(mtm) = objc2::MainThreadMarker::new()
     {
@@ -116,8 +128,7 @@ pub fn fatal(message: &str, detail: &str) -> ! {
         let alert = objc2_app_kit::NSAlert::new(mtm);
         alert.setMessageText(&objc2_foundation::NSString::from_str(message));
         alert.setInformativeText(&objc2_foundation::NSString::from_str(detail));
-        alert.addButtonWithTitle(&objc2_foundation::NSString::from_str("Quit"));
+        alert.addButtonWithTitle(&objc2_foundation::NSString::from_str(button));
         alert.runModal();
     }
-    std::process::exit(1)
 }

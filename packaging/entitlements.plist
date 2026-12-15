@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Hardened-runtime entitlements for Constellate. Intentionally empty: the app is not
+  Hardened-runtime entitlements for Notes Backdrop. Intentionally empty: the app is not
   sandboxed (it reads a user-chosen vault folder anywhere on disk), loads no unsigned code,
   and needs no JIT. Add a key here only when a feature needs it, with a comment saying why.
 -->

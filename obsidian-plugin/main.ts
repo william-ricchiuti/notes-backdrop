@@ -1,7 +1,7 @@
-// Constellate companion: tells the wallpaper app which note you have open.
+// Notes Backdrop companion: tells the wallpaper app which note you have open.
 //
 // It writes one small JSON file inside the vault,
-//   <vault>/.obsidian/plugins/constellate/state.json
+//   <vault>/.obsidian/plugins/notes-backdrop/state.json
 // which the app watches. Nothing leaves the machine: no port, no network.
 //
 // The file is written atomically (temp file + rename), debounced, and only when its
@@ -40,7 +40,7 @@ interface State {
   updated: number;
 }
 
-export default class ConstellatePlugin extends Plugin {
+export default class NotesBackdropPlugin extends Plugin {
   settings: Settings = { enabled: true };
   private saved: string | null = null;
   private savedAt: number | null = null;
@@ -52,7 +52,7 @@ export default class ConstellatePlugin extends Plugin {
 
   async onload() {
     this.settings = Object.assign({ enabled: true }, await this.loadData());
-    this.addSettingTab(new ConstellateSettingTab(this.app, this));
+    this.addSettingTab(new NotesBackdropSettingTab(this.app, this));
 
     this.registerEvent(this.app.workspace.on("file-open", () => this.schedule()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.schedule()));
@@ -145,15 +145,15 @@ export default class ConstellatePlugin extends Plugin {
         await fs.writeFile(tmp, body, "utf8");
         await fs.rename(tmp, target);
       })
-      .catch((e) => console.error("constellate: could not write state.json", e));
+      .catch((e) => console.error("notes-backdrop: could not write state.json", e));
     return this.writing;
   }
 }
 
-class ConstellateSettingTab extends PluginSettingTab {
+class NotesBackdropSettingTab extends PluginSettingTab {
   constructor(
     app: App,
-    private plugin: ConstellatePlugin,
+    private plugin: NotesBackdropPlugin,
   ) {
     super(app, plugin);
   }

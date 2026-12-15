@@ -6,7 +6,7 @@ Phase 3 (renderer foundation) done, see [Phase 3 results](#phase-3-results). Pha
 
 File names such as `parser.js`, `layout-core.js`, `settings.html`, `scripts/smoke.js` and `docs/presets/`
 refer to the web version, which lives on in
-[obsidian-live-wallpaper](https://github.com/william-ricchiuti/obsidian-live-wallpaper).
+[notes-backdrop-web](https://github.com/william-ricchiuti/notes-backdrop-web).
 
 ## The goal in one paragraph
 
@@ -206,7 +206,7 @@ Done 2026-11-06 in `crates/core` (`vw_core::layout`).
   crashes, and idle numbers beat the Phase 0 baseline clearly.
 
 #### Phase 3 results
-Done 2026-11-06: `crates/render` (`vw-render`) and the app, `crates/app` (`constellate`).
+Done 2026-11-06: `crates/render` (`vw-render`) and the app, `crates/app` (`notes-backdrop`).
 - The renderer draws the background, links as anti-aliased quads and notes as anti-aliased
   discs, all instanced. Framing is a port of the web version's (centre, fill, left, right,
   none, zoom, offsets, safe area, small-vault scale cap). It also renders off-screen to PNG,
@@ -418,7 +418,7 @@ with a copy), and so does a text change that rasterises new glyphs (glyphon's
 #### Start-up and large vaults (2026-11-08, branch `claude/fix-robustness-bdc555`)
 Pre-release audit items S7, S8 and S11.
 - **No GPU, no window:** creating the window, its surface, the GPU, the event loop, and the
-  run itself no longer panic. With nothing to draw on, an `NSAlert` says "Constellate
+  run itself no longer panic. With nothing to draw on, an `NSAlert` says "Notes Backdrop
   needs a Mac with Metal graphics." and the app exits 1 (`VW_FAIL_GPU=1` forces that path;
   `VW_NO_ALERT=1` skips the alert). A display added later that fails is logged and the app
   keeps the screens it has. `--config` / `--cache` / `--vault` without a value is a usage
@@ -472,7 +472,7 @@ still includes the layout settling. Single runs: treat differences under ~10% as
 
 ### Phase 9: Obsidian plugin (S–M, optional) — built: `obsidian-plugin/`, `vw_core::presence`
 **You get:** the wallpaper knows what you are doing in Obsidian.
-- A small plugin that writes a state file inside the vault (`.obsidian/plugins/constellate/state.json`)
+- A small plugin that writes a state file inside the vault (`.obsidian/plugins/notes-backdrop/state.json`; `constellate` before the rename, still read)
   that the app already watches. No port. Contents: the note you have open, plus Obsidian's own resolved
   links when available.
 - Features: highlight the open note and its neighbourhood, pulse on save, exact link resolution.
@@ -535,7 +535,7 @@ From 2026-11-06 William asked for the remaining phases to run without stopping f
 remaining open choices take the recommended default below. Anything that publishes or uses his
 credentials (notarization, making the repo public, releases) still waits for him.
 
-1. **Repo.** ✅ Decided 2026-11-05: separate repos. This repo (`constellate`) is the native app;
+1. **Repo.** ✅ Decided 2026-11-05: separate repos. This repo (`notes-backdrop`) is the native app;
    `obsidian-live-wallpaper` stays the web version and keeps getting targeted improvements.
 2. **Settings UI.** ✅ Decided 2026-11-05: reuse `settings.html` in an on-demand web view (option A), its
    `/api/*` calls answered inside the app. Can be swapped for SwiftUI later.
@@ -545,9 +545,12 @@ credentials (notarization, making the repo public, releases) still waits for him
    for variety across glow, calm, activity, colour and light. Any that miss the budget are swapped.
 4. **Minimum macOS.** ✅ Decided 2026-11-05: macOS 13 Ventura and up, universal binary (Apple Silicon +
    Intel). README says "tested on macOS 26–27".
-5. **Name and bundle id.** ✅ Name **Constellate** (decided 2026-11-20), bundle id
-   `com.williamricchiuti.vaultwallpaper` (chosen earlier; Apple won't let it change once the
-   App Store record exists, and nobody sees it). No "Obsidian" in the app name.
+5. **Name and bundle id.** ✅ Name **Notes Backdrop**, bundle id
+   `com.williamricchiuti.notesbackdrop` (both decided 2026-12-15; it was Constellate, and
+   Vault Wallpaper, with `com.williamricchiuti.vaultwallpaper` before). An App Store record's
+   bundle id can't change, so the new id needs a new App Store Connect record and SKU; the old
+   record (a test build uploaded 2026-11-10, used only by William) stays as it is. No
+   "Obsidian" in the app name.
 6. **Distribution.** ✅ Default taken 2026-11-06: signed and notarized DMG on GitHub Releases plus a
    Homebrew cask in William's own tap. Mac App Store later, if ever.
    Updated 2026-11-08: the app is free on all three: the DMG with Sparkle, Homebrew, and the

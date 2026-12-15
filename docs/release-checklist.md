@@ -1,6 +1,6 @@
 # Release checklist
 
-How to ship Constellate: a notarized DMG on GitHub Releases, Sparkle auto-updates fed by
+How to ship Notes Backdrop: a notarized DMG on GitHub Releases, Sparkle auto-updates fed by
 an appcast on a fixed `appcast` release, a Homebrew cask in William's tap, and the Mac App
 Store build.
 
@@ -40,17 +40,17 @@ Two kinds; you may want both.
   Sign-In and Security > App-Specific Passwords, then:
 
   ```bash
-  xcrun notarytool store-credentials constellate-notary --apple-id "<apple id>" --team-id <TEAMID>
+  xcrun notarytool store-credentials notes-backdrop-notary --apple-id "<apple id>" --team-id <TEAMID>
   ```
 
 - **CI: App Store Connect API key.** At appstoreconnect.apple.com > Users and Access >
-  Integrations > App Store Connect API > Team Keys > **+**, name it "constellate notary",
+  Integrations > App Store Connect API > Team Keys > **+**, name it "notes-backdrop-notary",
   give it the **Developer** role and generate it. Download `AuthKey_<KEYID>.p8`; Apple lets you
   download it only once. Note the **Key ID** (next to the key) and the **Issuer ID** (above
   the list). The same key works locally too:
 
   ```bash
-  xcrun notarytool store-credentials constellate-notary \
+  xcrun notarytool store-credentials notes-backdrop-notary \
     --key ~/Secure/AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER-ID>
   ```
 
@@ -148,7 +148,7 @@ in `packaging/appstore/README.md`. Once `VW_TEAM_ID`, `VW_APP_IDENTITY`,
 `.pkg` through `packaging/appstore/build.sh`. Until then it says the App Store step was
 skipped. CI doesn't build it.
 
-The easier route is Xcode: open `xcode/Constellate.xcodeproj`, **Product > Archive**, then
+The easier route is Xcode: open `xcode/NotesBackdrop.xcodeproj`, **Product > Archive**, then
 **Distribute App > App Store Connect**. Xcode makes the certificates and profile itself.
 Click-by-click steps: "Uploading with Xcode" in `packaging/appstore/README.md`. With that
 route `release.sh` keeps skipping the App Store step, which is fine.
@@ -202,7 +202,7 @@ Then pick **one** of B2 or B3.
 
 ```bash
 export VW_SIGN_IDENTITY="Developer ID Application: William Ricchiuti (TEAMID)"
-export VW_NOTARY_PROFILE=constellate-notary
+export VW_NOTARY_PROFILE=notes-backdrop-notary
 packaging/release.sh 1.0.0-beta.2
 ```
 
@@ -220,21 +220,21 @@ nothing: at the end it prints the version, the `CFBundleVersion` and these, fill
 ```bash
 git commit -am "chore(release): 1.0.0-beta.2"
 git push origin HEAD
-gh release create v1.0.0-beta.2 dist/Constellate-1.0.0-beta.2.dmg \
-  --repo william-ricchiuti/constellate --target <the commit's sha> \
-  --title "Constellate 1.0.0-beta.2" \
+gh release create v1.0.0-beta.2 dist/Notes-Backdrop-1.0.0-beta.2.dmg \
+  --repo william-ricchiuti/notes-backdrop --target <the commit's sha> \
+  --title "Notes Backdrop 1.0.0-beta.2" \
   --notes-file dist/release-notes-1.0.0-beta.2.md --prerelease
 git fetch --tags
 # the Sparkle feed, after the DMG is up (the first time, this creates the appcast release):
-gh release view appcast --repo william-ricchiuti/constellate >/dev/null 2>&1 ||
-  gh release create appcast --repo william-ricchiuti/constellate --prerelease --latest=false \
+gh release view appcast --repo william-ricchiuti/notes-backdrop >/dev/null 2>&1 ||
+  gh release create appcast --repo william-ricchiuti/notes-backdrop --prerelease --latest=false \
     --target <the commit's sha> --title "Sparkle update feed" --notes "..."
-gh release upload appcast dist/appcast.xml --repo william-ricchiuti/constellate --clobber
-packaging/homebrew/bump-cask.sh 1.0.0-beta.2 dist/Constellate-1.0.0-beta.2.dmg ~/dev/homebrew-tap
+gh release upload appcast dist/appcast.xml --repo william-ricchiuti/notes-backdrop --clobber
+packaging/homebrew/bump-cask.sh 1.0.0-beta.2 dist/Notes-Backdrop-1.0.0-beta.2.dmg ~/dev/homebrew-tap
 ```
 
 **The feed.** Sparkle reads
-`https://github.com/william-ricchiuti/constellate/releases/download/appcast/appcast.xml`
+`https://github.com/william-ricchiuti/notes-backdrop/releases/download/appcast/appcast.xml`
 (`SUFeedURL`), an asset of the fixed release `appcast`. It exists from the first release on
 and every release replaces it, so the feed is never missing, pre-releases included (the old
 `releases/latest/download/…` URL 404s while every release is a pre-release). The `appcast`
@@ -247,7 +247,7 @@ without building. Don't push the tag yourself before the release exists: CI woul
 second build. Then commit and push the cask in the tap:
 
 ```bash
-cd ~/dev/homebrew-tap && brew style Casks/constellate.rb && git commit -am "constellate 1.0.0-beta.2" && git push
+cd ~/dev/homebrew-tap && brew style Casks/notes-backdrop.rb && git commit -am "notes-backdrop 1.0.0-beta.2" && git push
 ```
 
 ### B3. Path 2: one tag, and CI does the rest **[William]**
@@ -255,7 +255,7 @@ cd ~/dev/homebrew-tap && brew style Casks/constellate.rb && git commit -am "cons
 ```bash
 packaging/release.sh 1.0.0-beta.2 --bump-only
 git commit -am "chore(release): 1.0.0-beta.2"
-git tag -a v1.0.0-beta.2 -m "Constellate 1.0.0-beta.2"
+git tag -a v1.0.0-beta.2 -m "Notes Backdrop 1.0.0-beta.2"
 git push origin HEAD v1.0.0-beta.2
 ```
 
@@ -275,29 +275,29 @@ as described there.
 
 ```bash
 V=1.0.0-beta.2
-curl -fLO "https://github.com/william-ricchiuti/constellate/releases/download/v$V/Constellate-$V.dmg"
-spctl --assess --type open --context context:primary-signature --verbose=2 "Constellate-$V.dmg"
-hdiutil attach -nobrowse -readonly "Constellate-$V.dmg"
-spctl --assess --type execute --verbose=2 "/Volumes/Constellate/Constellate.app"
-hdiutil detach "/Volumes/Constellate"
+curl -fLO "https://github.com/william-ricchiuti/notes-backdrop/releases/download/v$V/Notes-Backdrop-$V.dmg"
+spctl --assess --type open --context context:primary-signature --verbose=2 "Notes-Backdrop-$V.dmg"
+hdiutil attach -nobrowse -readonly "Notes-Backdrop-$V.dmg"
+spctl --assess --type execute --verbose=2 "/Volumes/Notes Backdrop/Notes Backdrop.app"
+hdiutil detach "/Volumes/Notes Backdrop"
 ```
 
 Both `spctl` checks should say `accepted` with `source=Notarized Developer ID`.
-`xcrun stapler validate "/Volumes/Constellate/Constellate.app"` (before the detach)
+`xcrun stapler validate "/Volumes/Notes Backdrop/Notes Backdrop.app"` (before the detach)
 should say the app itself has a ticket. The feed should be live and hold the new version:
 
 ```bash
-curl -fsSL https://github.com/william-ricchiuti/constellate/releases/download/appcast/appcast.xml | grep -E 'sparkle:version>|edSignature' | head -n 4
+curl -fsSL https://github.com/william-ricchiuti/notes-backdrop/releases/download/appcast/appcast.xml | grep -E 'sparkle:version>|edSignature' | head -n 4
 ```
 
 Then:
 
 - **Smoke test:** install from the DMG to `/Applications`. It appears in the menu bar and not
   the Dock, and with no config it asks for a vault. Settings… opens, and Export PNG writes
-  `~/Pictures/Constellate/`. Start at Login shows up in System Settings > General > Login
+  `~/Pictures/Notes Backdrop/`. Start at Login shows up in System Settings > General > Login
   Items.
-- **Homebrew:** `brew update && brew trust --cask william-ricchiuti/tap/constellate && brew install --cask william-ricchiuti/tap/constellate`,
-  and `brew audit --cask --online william-ricchiuti/tap/constellate`.
+- **Homebrew:** `brew update && brew trust --cask william-ricchiuti/tap/notes-backdrop && brew install --cask william-ricchiuti/tap/notes-backdrop`,
+  and `brew audit --cask --online william-ricchiuti/tap/notes-backdrop`.
 - **Sparkle:** with the previous version installed, choose Check for Updates… It should offer
   this version, install it and relaunch.
 
@@ -324,7 +324,7 @@ Then:
 ## If something fails
 
 - **Notarization "Invalid":** run
-  `xcrun notarytool log <submission-id> --keychain-profile constellate-notary`, or, in CI,
+  `xcrun notarytool log <submission-id> --keychain-profile notes-backdrop-notary`, or, in CI,
   read the log printed by the step.
 - **`E0463 can't find crate` during the build:** `MACOSX_DEPLOYMENT_TARGET` was set. Run
   `cargo clean`; `packaging/README.md` has the details.

@@ -80,11 +80,11 @@ jobs:
 
       - name: clippy (updater)
         if: steps.features.outputs.updater == 'true'
-        run: cargo clippy --workspace --all-targets --locked --features constellate/updater -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --features notes-backdrop/updater -- -D warnings
 
       - name: test (updater)
         if: steps.features.outputs.updater == 'true'
-        run: cargo test --workspace --locked --features constellate/updater
+        run: cargo test --workspace --locked --features notes-backdrop/updater
 
       # cargo-about for packaging/notices.sh. Installed into ~/.cargo/bin, which rust-cache
       # saves, so a warm cache skips the build. Pinned: another version may word the notices

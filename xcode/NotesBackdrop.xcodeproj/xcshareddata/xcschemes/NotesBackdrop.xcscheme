@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "64BF6DB37DC8FD60A4C31707"
-               BuildableName = "Constellate.app"
-               BlueprintName = "Constellate"
-               ReferencedContainer = "container:Constellate.xcodeproj">
+               BlueprintIdentifier = "88B7B6C3AAAC07E0F6E329AC"
+               BuildableName = "NotesBackdrop.app"
+               BlueprintName = "NotesBackdrop"
+               ReferencedContainer = "container:NotesBackdrop.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -32,10 +32,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "64BF6DB37DC8FD60A4C31707"
-            BuildableName = "Constellate.app"
-            BlueprintName = "Constellate"
-            ReferencedContainer = "container:Constellate.xcodeproj">
+            BlueprintIdentifier = "88B7B6C3AAAC07E0F6E329AC"
+            BuildableName = "NotesBackdrop.app"
+            BlueprintName = "NotesBackdrop"
+            ReferencedContainer = "container:NotesBackdrop.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -55,10 +55,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "64BF6DB37DC8FD60A4C31707"
-            BuildableName = "Constellate.app"
-            BlueprintName = "Constellate"
-            ReferencedContainer = "container:Constellate.xcodeproj">
+            BlueprintIdentifier = "88B7B6C3AAAC07E0F6E329AC"
+            BuildableName = "NotesBackdrop.app"
+            BlueprintName = "NotesBackdrop"
+            ReferencedContainer = "container:NotesBackdrop.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -74,10 +74,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "64BF6DB37DC8FD60A4C31707"
-            BuildableName = "Constellate.app"
-            BlueprintName = "Constellate"
-            ReferencedContainer = "container:Constellate.xcodeproj">
+            BlueprintIdentifier = "88B7B6C3AAAC07E0F6E329AC"
+            BuildableName = "NotesBackdrop.app"
+            BlueprintName = "NotesBackdrop"
+            ReferencedContainer = "container:NotesBackdrop.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>
