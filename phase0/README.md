@@ -16,7 +16,7 @@ covered, and its memory use is a fraction of the web version's. Two things need 
 ## What was measured and how
 
 - **Web version (today):** the current server from
-  [obsidian-live-wallpaper](https://github.com/william-ricchiuti/obsidian-live-wallpaper) (`parser.js`) on port 3999, with the page hosted in
+  [notes-backdrop-web](https://github.com/william-ricchiuti/notes-backdrop-web) (`parser.js`) on port 3999, with the page hosted in
   `webview-host.swift`, a minimal WKWebView window. WKWebView is the engine Plash uses, so this
   stands in for Plash without touching your Plash setup. Numbers include the app and the WebKit helper
   processes it starts (WebContent, GPU, Networking).

@@ -2,8 +2,8 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Constellate Settings</title>
-<!-- Constellate (native): served in-process over the vw://app custom
+<title>Notes Backdrop Settings</title>
+<!-- Notes Backdrop (native): served in-process over the vw://app custom
      scheme by crates/app/src/settings. No HTTP server, no preview iframe
      (the live wallpaper is the preview). script-src/style-src need
      'unsafe-inline' since this page's logic and styling are inline. -->
@@ -146,7 +146,7 @@
 
 <header class="top">
   <div>
-    <h1>Constellate Settings</h1>
+    <h1>Notes Backdrop Settings</h1>
     <p class="subtitle">Changes apply to the wallpaper instantly. The wallpaper is the preview.</p>
   </div>
   <div class="top-actions">
@@ -415,8 +415,8 @@ const GROUPS = {
     { k: 'showUnresolvedLinks', t: 'toggle', label: 'Unresolved links', hint: "Ghost nodes for [[links]] to notes that don't exist yet" }
   ],
   app: [
-    { k: 'showInDock', t: 'toggle', label: 'Show in Dock', hint: 'Also show Constellate in the Dock and the app switcher' },
-    { k: 'hideMenuBarIcon', t: 'toggle', label: 'Hide menu-bar icon', hint: 'To get back here, open Constellate again from Applications or Spotlight: Settings opens.' }
+    { k: 'showInDock', t: 'toggle', label: 'Show in Dock', hint: 'Also show Notes Backdrop in the Dock and the app switcher' },
+    { k: 'hideMenuBarIcon', t: 'toggle', label: 'Hide menu-bar icon', hint: 'To get back here, open Notes Backdrop again from Applications or Spotlight: Settings opens.' }
   ],
   performance: [
     { k: 'renderer', web: true, t: 'select', label: 'Renderer', hint: 'Auto picks WebGL when available', opts: [['auto', 'Auto'], ['canvas', 'Canvas 2D'], ['webgl', 'WebGL']] },

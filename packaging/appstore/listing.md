@@ -1,24 +1,24 @@
 # App Store listing draft
 
-Paste into App Store Connect > Constellate > macOS App > 1.0. Limits are Apple's; counts
+Paste into App Store Connect > Notes Backdrop > macOS App > 1.0. Limits are Apple's; counts
 are for this text. Everything marked **TODO** needs William.
 
 ## App information
 
 | Field | Value |
 |---|---|
-| Name (30) | **Constellate: Graph Wallpaper** (28). Plain "Constellate" is taken on the store; the app itself is still called Constellate on the Mac |
+| Name (30) | **Notes Backdrop** (14). Availability on the store not checked yet; fallback **Notes Backdrop: Wallpaper** (25). The app is called Notes Backdrop on the Mac either way |
 | Subtitle (30) | **Notes or any folder as a graph** (30). Fallback, notes only: "Your notes, as a living graph" (29) |
-| Bundle ID | `com.williamricchiuti.vaultwallpaper` |
-| SKU | `vaultwallpaper-mac` |
+| Bundle ID | `com.williamricchiuti.notesbackdrop` |
+| SKU | `notesbackdrop-mac` |
 | Primary category | Productivity |
 | Secondary category | Utilities |
 | Price | Free |
 | Age rating | 4+ (every question answered None/No) |
 | Copyright | 2026 William Ricchiuti |
-| Support URL | `https://github.com/william-ricchiuti/constellate/issues` |
-| Marketing URL (optional) | `https://github.com/william-ricchiuti/constellate` |
-| Privacy policy URL (required) | `https://github.com/william-ricchiuti/constellate/blob/main/PRIVACY.md` (the text below, in [`PRIVACY.md`](../../PRIVACY.md)) |
+| Support URL | `https://github.com/william-ricchiuti/notes-backdrop/issues` |
+| Marketing URL (optional) | `https://github.com/william-ricchiuti/notes-backdrop` |
+| Privacy policy URL (required) | `https://github.com/william-ricchiuti/notes-backdrop/blob/main/PRIVACY.md` (the text below, in [`PRIVACY.md`](../../PRIVACY.md)) |
 
 Don't use "Obsidian" (or Logseq, Dendron, Foam, Zettlr, org-roam) in the name, subtitle or
 keywords: they're other people's trademarks (guideline 5.2.1; 2.3.7 for keywords). Saying the
@@ -33,7 +33,7 @@ app works with their folders in the description is fine.
 
 ## Description (4000)
 
-> Constellate draws the graph of your notes, or of any folder, behind your desktop icons.
+> Notes Backdrop draws the graph of your notes, or of any folder, behind your desktop icons.
 > Every note is a point, every link between notes is a line, and the picture updates as you
 > write: save a note and the wallpaper follows.
 >
@@ -81,10 +81,10 @@ app works with their folders in the description is fine.
 >   you save.
 > • Start at Login, if you like.
 >
-> Constellate is free and has no in-app purchases.
+> Notes Backdrop is free and has no in-app purchases.
 >
 > Obsidian is a trademark of Dynalist Inc. Logseq, Dendron, Foam, Zettlr and org-roam are
-> the names of their respective projects. Constellate is an independent app and is not
+> the names of their respective projects. Notes Backdrop is an independent app and is not
 > affiliated with or endorsed by any of them.
 
 (About 2,700 characters.) **Check before submitting:** that the Obsidian plugin is released
@@ -152,15 +152,15 @@ This matches `PrivacyInfo.xcprivacy` (no tracking, no collected data types).
 
 ## Privacy policy text
 
-> **Constellate privacy policy**
+> **Notes Backdrop privacy policy**
 >
-> Constellate does not collect, store or share any personal data. It reads the notes
+> Notes Backdrop does not collect, store or share any personal data. It reads the notes
 > folder you choose, on your Mac, to draw your wallpaper, and keeps its settings and a cache of
 > the graph's layout on your Mac. Nothing is sent anywhere: the app has no account, no
 > analytics, no advertising and makes no network connections. Exported pictures are saved
-> where you can see them, in Pictures > Constellate.
+> where you can see them, in Pictures > Notes Backdrop.
 >
-> Questions: open an issue at https://github.com/william-ricchiuti/constellate/issues.
+> Questions: open an issue at https://github.com/william-ricchiuti/notes-backdrop/issues.
 
 The full policy is [`PRIVACY.md`](../../PRIVACY.md); keep the two in step.
 
@@ -171,7 +171,7 @@ The full policy is [`PRIVACY.md`](../../PRIVACY.md); keep the two in step.
 - Attachment (optional): a short screen recording of the first run helps; **TODO** if wanted.
 - Notes (4000):
 
-> Constellate turns a folder of notes (for example an Obsidian vault), or any folder, into
+> Notes Backdrop turns a folder of notes (for example an Obsidian vault), or any folder, into
 > the desktop wallpaper: each note or file is a dot and each link a line, drawn with Metal.
 >
 > HOW TO TEST
@@ -181,13 +181,13 @@ The full policy is [`PRIVACY.md`](../../PRIVACY.md); keep the two in step.
 > 2. Pick any folder: a folder of .md notes, or any other folder, such as Documents, where
 >    every file becomes a dot linked to its folder. A small demo vault of stargazing notes
 >    (91 linked notes; unzip it and pick the folder inside):
->    https://github.com/william-ricchiuti/constellate/raw/main/packaging/appstore/demo-vault.zip
+>    https://github.com/william-ricchiuti/notes-backdrop/raw/main/packaging/appstore/demo-vault.zip
 >    The graph appears behind the desktop icons within a few seconds.
 > 3. Menu bar icon > Settings… changes the look (try the theme tiles); the wallpaper updates
->    live. Export PNG saves a picture to Pictures > Constellate.
+>    live. Export PNG saves a picture to Pictures > Notes Backdrop.
 > 4. Edit and save a note in the folder: the wallpaper updates.
 > 5. Settings > App has two switches: Show in Dock, and Hide menu-bar icon. With the icon
->    hidden, open Constellate again (Finder, Spotlight or Launchpad) and Settings opens, where
+>    hidden, open Notes Backdrop again (Finder, Spotlight or Launchpad) and Settings opens, where
 >    the icon can be turned back on.
 >
 > WHY IT DRAWS BEHIND THE DESKTOP
@@ -200,7 +200,7 @@ The full policy is [`PRIVACY.md`](../../PRIVACY.md); keep the two in step.
 > • User-selected files, read-only: to read the notes folder the user picks (and, optionally,
 >   an old settings file to import). The app never writes to it.
 > • App-scoped bookmarks: to keep access to that folder after a restart.
-> • Pictures folder: Export PNG saves into Pictures > Constellate.
+> • Pictures folder: Export PNG saves into Pictures > Notes Backdrop.
 > • Outgoing network connections: required by WKWebView in the sandbox to display the Settings
 >   window, whose page is bundled in the app and served in-process. The app itself makes no
 >   network connections.

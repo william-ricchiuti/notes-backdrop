@@ -4,7 +4,7 @@
     python3 packaging/appstore/make-demo-vault.py [out.zip]
 
 Writes `packaging/appstore/demo-vault.zip` (default), holding one folder,
-"Constellate Demo Vault". About 90 linked Markdown notes with tags: hubs, constellations,
+"Notes Backdrop Demo Vault". About 90 linked Markdown notes with tags: hubs, constellations,
 stars, deep-sky objects, the planets, gear and a dated observing log, so the graph has
 clusters, hubs and a few cross-links. The output is the same on every run (fixed random
 seed, fixed file times).
@@ -15,7 +15,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-ROOT = "Constellate Demo Vault"
+ROOT = "Notes Backdrop Demo Vault"
 EPOCH = (2026, 1, 1, 0, 0, 0)
 
 # name: (constellation, one line)
@@ -121,7 +121,7 @@ def main() -> None:
     note("Start here.md", ["hub"], f"""
 # Start here
 
-A small stargazing notebook, made to show what Constellate does with a notes folder.
+A small stargazing notebook, made to show what Notes Backdrop does with a notes folder.
 Every note is a dot on the wallpaper and every link a line.
 
 - {link("Sky atlas")}: constellations, stars and deep-sky objects

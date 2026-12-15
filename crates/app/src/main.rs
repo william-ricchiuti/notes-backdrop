@@ -1,9 +1,9 @@
-//! Constellate: the link graph of your notes (an Obsidian vault, other notes apps, or
+//! Notes Backdrop: the link graph of your notes (an Obsidian vault, other notes apps, or
 //! any folder), drawn behind the desktop icons. With no folder chosen it shows a sample.
 //!
-//!   constellate [--vault <path>] [--config <file>] [--front] [--cache <file>]
+//!   notes-backdrop [--vault <path>] [--config <file>] [--front] [--cache <file>]
 //!
-//! Settings come from `~/Library/Application Support/Constellate/config.json`
+//! Settings come from `~/Library/Application Support/Notes Backdrop/config.json`
 //! (the web version's format) and are reloaded when the file changes; `--vault`
 //! overrides the vault path.
 //!
@@ -205,8 +205,8 @@ impl ScreenError {
     /// What the alert says when this leaves the app with nothing to draw on.
     fn message(&self) -> &'static str {
         match self {
-            ScreenError::Gpu | ScreenError::Surface(_) => "Constellate needs a Mac with Metal graphics.",
-            ScreenError::Window(_) => "Constellate couldn't open its wallpaper window.",
+            ScreenError::Gpu | ScreenError::Surface(_) => "Notes Backdrop needs a Mac with Metal graphics.",
+            ScreenError::Window(_) => "Notes Backdrop couldn't open its wallpaper window.",
         }
     }
 
@@ -230,7 +230,7 @@ fn support_dir() -> PathBuf {
 /// First run: the longest the folder picker waits for the sample graph to be drawn.
 const FIRST_RUN_PICK_FALLBACK: Duration = Duration::from_secs(5);
 
-const USAGE: &str = "usage: constellate [--vault <path>] [--config <file>] [--front] [--cache <file>]";
+const USAGE: &str = "usage: notes-backdrop [--vault <path>] [--config <file>] [--front] [--cache <file>]";
 
 fn parse_args() -> Args {
     let defaults = Args {
@@ -509,7 +509,7 @@ impl App {
                 let _ = proxy.send_event(AppEvent::Layout(epoch, Box::new(f)));
             },
         )
-        .unwrap_or_else(|e| desktop::fatal("Constellate couldn't start.", &format!("could not start the layout thread: {e}")));
+        .unwrap_or_else(|e| desktop::fatal("Notes Backdrop couldn't start.", &format!("could not start the layout thread: {e}")));
         // Dropping the old engine ends its thread. The new one numbers its runs from 1
         // again; the picture on screen stays until the new graph's first frame.
         self.engine = Some(engine);
@@ -546,7 +546,7 @@ impl App {
         }
         self.vault_status = text.is_some();
         if let Some(m) = &self.menu {
-            m.set_status(text.as_deref().unwrap_or("Constellate"));
+            m.set_status(text.as_deref().unwrap_or("Notes Backdrop"));
         }
     }
 
@@ -586,7 +586,7 @@ impl App {
                     // A cancelled panel leaves the same state, so the menu says why the
                     // wallpaper is empty and Choose Folder… fixes it. A pick reopens the
                     // vault, and the successful open clears the status.
-                    if !ask || !self.choose_vault(Some(&path), &format!("Allow Constellate to read “{name}”: select it and click Open")) {
+                    if !ask || !self.choose_vault(Some(&path), &format!("Allow Notes Backdrop to read “{name}”: select it and click Open")) {
                         self.vault_problem(&path, VaultProblem::NoAccess);
                     }
                     return;
@@ -900,7 +900,7 @@ impl App {
     /// Opens the wallpaper window for one display. The first window also picks the GPU.
     fn add_screen(&mut self, event_loop: &ActiveEventLoop, geom: Geom) -> Result<(), ScreenError> {
         let attrs = Window::default_attributes()
-            .with_title("Constellate")
+            .with_title("Notes Backdrop")
             .with_decorations(false)
             .with_resizable(false)
             .with_position(LogicalPosition::new(geom.x, geom.y))
@@ -1386,7 +1386,7 @@ impl App {
         }
     }
 
-    /// Renders the first screen's current picture to a PNG in ~/Pictures/Constellate.
+    /// Renders the first screen's current picture to a PNG in ~/Pictures/Notes Backdrop.
     fn export_png(&self) -> Result<PathBuf, String> {
         let (Some(gpu), Some(screen), Some(sh)) = (&self.gpu, self.screens.first(), &self.shown) else {
             return Err("nothing to export yet".into());
@@ -1405,7 +1405,7 @@ impl App {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let dir = dir.canonicalize().unwrap_or(dir);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("constellate-{stamp}.png"));
+        let path = dir.join(format!("notes-backdrop-{stamp}.png"));
         write_png(&path, size, &rgba).map_err(|e| e.to_string())?;
         Ok(path)
     }
@@ -1597,7 +1597,7 @@ fn main() {
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)
         .build()
-        .unwrap_or_else(|e| desktop::fatal("Constellate couldn't start.", &e.to_string()));
+        .unwrap_or_else(|e| desktop::fatal("Notes Backdrop couldn't start.", &e.to_string()));
     let mut app = App {
         proxy: event_loop.create_proxy(),
         theme: Theme::from_config(&cfg),
@@ -1641,7 +1641,7 @@ fn main() {
     };
     app.edit_burst = app.theme.edit_burst(&app.cfg);
     if let Err(e) = event_loop.run_app(&mut app) {
-        desktop::fatal("Constellate stopped unexpectedly.", &e.to_string());
+        desktop::fatal("Notes Backdrop stopped unexpectedly.", &e.to_string());
     }
 }
 
@@ -1720,8 +1720,8 @@ mod tests {
 
     #[test]
     fn no_gpu_says_metal() {
-        assert_eq!(ScreenError::Gpu.message(), "Constellate needs a Mac with Metal graphics.");
-        assert_eq!(ScreenError::Surface("x".into()).message(), "Constellate needs a Mac with Metal graphics.");
+        assert_eq!(ScreenError::Gpu.message(), "Notes Backdrop needs a Mac with Metal graphics.");
+        assert_eq!(ScreenError::Surface("x".into()).message(), "Notes Backdrop needs a Mac with Metal graphics.");
         assert!(ScreenError::Window("x".into()).message().contains("window"));
     }
 }

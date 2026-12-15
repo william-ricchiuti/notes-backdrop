@@ -1,8 +1,8 @@
 {
-  "name": "constellate-obsidian",
+  "name": "notes-backdrop-obsidian",
   "version": "0.1.0",
   "private": true,
-  "description": "Obsidian plugin that tells Constellate which note is open",
+  "description": "Obsidian plugin that tells Notes Backdrop which note is open",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",

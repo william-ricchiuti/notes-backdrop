@@ -2,12 +2,12 @@
 # Parity test: the Rust reader must produce the same graph and excerpts as the web
 # version's parser.js, and the config store must accept and clean configs the same way.
 #
-#   parity/run.sh <path-to-obsidian-live-wallpaper> [extra vault [ignore...]]
+#   parity/run.sh <path-to-notes-backdrop-web> [extra vault [ignore...]]
 #
 # Always checks the generated edge-case fixture (with and without unresolved links).
 # An extra vault, such as your real one, is checked too when given.
 set -euo pipefail
-web=${1:?usage: parity/run.sh <obsidian-live-wallpaper checkout> [vault [ignore...]]}
+web=${1:?usage: parity/run.sh <notes-backdrop-web checkout> [vault [ignore...]]}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
 parser="$web/parser.js"

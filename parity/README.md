@@ -4,11 +4,11 @@ The Rust reader (`crates/core`) must produce the same graph and excerpts as the 
 version's `parser.js`. Node and link *order* is ignored; everything else must match.
 
 ```bash
-parity/run.sh <obsidian-live-wallpaper checkout> [vault [ignore-path...]]
+parity/run.sh <notes-backdrop-web checkout> [vault [ignore-path...]]
 ```
 
 Run it against the web version at **v1.2.0** (commit `b18445d`):
-`git -C ../obsidian-live-wallpaper checkout b18445d`. v1.3.0 added `graphSource` and changed
+`git -C ../notes-backdrop-web checkout b18445d`. v1.3.0 added `graphSource` and changed
 `idleFps`, so the config cases don't match a newer checkout.
 
 Parity covers Obsidian vaults only. `vw-dump` reads a folder as `obsidian` unless you pass
@@ -19,7 +19,7 @@ web version has. The other kinds have their own unit tests in `crates/core`.
   case-insensitive and path links, aliases, headings, embeds and attachments, every tag
   syntax, CRLF, BOM, Unicode names and spaces, hidden and ignored folders, symlinks.
 - Pass your own vault to check it too, for example
-  `parity/run.sh ../obsidian-live-wallpaper ~/Vault .obsidian`.
+  `parity/run.sh ../notes-backdrop-web ~/Vault .obsidian`.
 - `make-big.js <dir> [n]` generates a synthetic vault (35,000 notes by default) for
   speed tests.
 

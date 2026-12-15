@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command release of Constellate: the direct build (DMG + Sparkle appcast + Homebrew
+# One-command release of Notes Backdrop: the direct build (DMG + Sparkle appcast + Homebrew
 # cask values) and, if its script exists, the Mac App Store package.
 #
 # Usage: packaging/release.sh <version> [--dry-run] [--no-appstore]
@@ -31,7 +31,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 PKG="$ROOT/packaging"
 DIST="$ROOT/dist"
-REPO="william-ricchiuti/constellate"
+REPO="william-ricchiuti/notes-backdrop"
 APP_TOML="crates/app/Cargo.toml"
 
 usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -60,7 +60,7 @@ if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   exit 64
 fi
 TAG="v$VERSION"
-DMG="$DIST/Constellate-$VERSION.dmg"
+DMG="$DIST/Notes-Backdrop-$VERSION.dmg"
 APPCAST="$DIST/appcast.xml"
 PRERELEASE=""
 [[ "$VERSION" == *-* ]] && PRERELEASE="--prerelease"
@@ -82,11 +82,11 @@ if ((BUMP_ONLY && DRY_RUN)); then
   die "--bump-only and --dry-run don't go together"
 fi
 if ((BUMP_ONLY)); then
-  echo "Constellate $VERSION: version bump only"
+  echo "Notes Backdrop $VERSION: version bump only"
 elif ((DRY_RUN)); then
-  echo "Constellate $VERSION: DRY RUN (no signing, notarizing or uploading)"
+  echo "Notes Backdrop $VERSION: DRY RUN (no signing, notarizing or uploading)"
 else
-  echo "Constellate $VERSION: release build"
+  echo "Notes Backdrop $VERSION: release build"
 fi
 
 # ---------------------------------------------------------------------------------------
@@ -202,7 +202,7 @@ if ((BUMP_ONLY)); then
 
 Next:
    git commit -am "chore(release): $VERSION"
-   git tag -a $TAG -m "Constellate $VERSION"
+   git tag -a $TAG -m "Notes Backdrop $VERSION"
    git push origin HEAD $TAG      # starts .github/workflows/release.yml
 EOF
   exit 0
@@ -223,7 +223,7 @@ else
 fi
 step "build the direct app (features: ${FEATURES:-default})"
 VW_FEATURES="$FEATURES" "$PKG/build-app.sh"
-APP="$DIST/Constellate.app"
+APP="$DIST/Notes Backdrop.app"
 
 # ---------------------------------------------------------------------------------------
 # 3. Sign
@@ -284,13 +284,13 @@ write_test_appcast() {
   local short build url
   short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
   build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
-  url="https://github.com/$REPO/releases/download/$TAG/Constellate-$VERSION.dmg"
+  url="https://github.com/$REPO/releases/download/$TAG/Notes-Backdrop-$VERSION.dmg"
   cat >"$APPCAST" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TEST APPCAST from a release.sh dry run: unsigned, do not publish. -->
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Constellate</title>
+    <title>Notes Backdrop</title>
     <item>
       <title>Version $VERSION</title>
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
@@ -389,7 +389,7 @@ fi
 # ---------------------------------------------------------------------------------------
 # The App Store session owns packaging/appstore/. Interface (packaging/README.md):
 #   packaging/appstore/build.sh [--dry-run]
-#   -> dist/appstore/Constellate-<short>-<build>.pkg, its path on the last stdout line.
+#   -> dist/appstore/Notes-Backdrop-<short>-<build>.pkg, its path on the last stdout line.
 #   Exit 2 means "not set up" (no VW_TEAM_ID / identities / profile): skipped, not a failure.
 APPSTORE_SCRIPT="$PKG/appstore/build.sh"
 APPSTORE_PKG=""
@@ -427,7 +427,7 @@ NOTES="$DIST/release-notes-$VERSION.md"
 # This version's section, up to the next "## [" heading or the trailing link definitions
 # ("[1.0.0]: https://..."), which mean nothing in a GitHub Release body.
 awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[[^]]+\]: / {on=0} on' CHANGELOG.md >"$NOTES"
-[[ -s "$NOTES" ]] || echo "Constellate $VERSION" >"$NOTES"
+[[ -s "$NOTES" ]] || echo "Notes Backdrop $VERSION" >"$NOTES"
 
 cat <<EOF
 
@@ -471,7 +471,7 @@ cat <<EOF
      "$DMG" \\
      --repo $REPO \\
      --target "\$(git rev-parse HEAD)" \\
-     --title "Constellate $VERSION" \\
+     --title "Notes Backdrop $VERSION" \\
      --notes-file "$NOTES"${PRERELEASE:+ \\
      $PRERELEASE}
 
@@ -484,7 +484,7 @@ cat <<EOF
    gh release view $SPARKLE_APPCAST_TAG --repo $REPO >/dev/null 2>&1 ||
      gh release create $SPARKLE_APPCAST_TAG --repo $REPO --prerelease --latest=false \\
        --target "\$(git rev-parse HEAD)" --title "Sparkle update feed" \\
-       --notes "appcast.xml for Constellate's automatic updates. Not a release; don't delete it."
+       --notes "appcast.xml for Notes Backdrop's automatic updates. Not a release; don't delete it."
    gh release upload $SPARKLE_APPCAST_TAG "$APPCAST" --repo $REPO --clobber
    curl -fsSL $FEED_URL | grep -c '<item'   # the feed is live
 

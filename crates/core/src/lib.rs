@@ -1,4 +1,4 @@
-//! Core of Constellate: reading the vault, laying out its graph, and the config store.
+//! Core of Notes Backdrop: reading the vault, laying out its graph, and the config store.
 
 pub mod config;
 pub mod layout;

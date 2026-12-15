@@ -1,4 +1,8 @@
-# Constellate
+# Notes Backdrop
+
+Notes Backdrop: your notes link graph as a live Mac wallpaper.
+
+Notes Backdrop was previously called Constellate (and Vault Wallpaper before that).
 
 Your notes, or any folder, as your Mac's desktop wallpaper. Point it at an Obsidian vault (or
 a Logseq, Dendron, Foam, Zettlr or org-roam folder, or plain Markdown with links): every note
@@ -14,10 +18,10 @@ the menu bar: no browser, no Node, no local server, no wallpaper host app.
 
 ### From the DMG
 
-1. Download `Constellate-<version>.dmg` from
-   [Releases](https://github.com/william-ricchiuti/constellate/releases).
-2. Open it and drag **Constellate** to **Applications**.
-3. Open Constellate from Applications. A small graph icon (three linked dots) appears in
+1. Download `Notes-Backdrop-<version>.dmg` from
+   [Releases](https://github.com/william-ricchiuti/notes-backdrop/releases).
+2. Open it and drag **Notes Backdrop** to **Applications**.
+3. Open Notes Backdrop from Applications. A small graph icon (three linked dots) appears in
    the menu bar. The app has no Dock icon unless you turn on **Show in Dock** in Settings.
 
 ### With Homebrew
@@ -26,15 +30,15 @@ Homebrew 7 and later only load casks from other people's taps once you trust the
 first command does that for this one cask:
 
 ```bash
-brew trust --cask william-ricchiuti/tap/constellate
-brew install --cask william-ricchiuti/tap/constellate
+brew trust --cask william-ricchiuti/tap/notes-backdrop
+brew install --cask william-ricchiuti/tap/notes-backdrop
 ```
 
 Updates come from the app itself (Check for Updates…), so `brew upgrade` leaves it alone.
 
 ## First run
 
-The first time it opens, Constellate asks you to choose a folder: your notes folder (an
+The first time it opens, Notes Backdrop asks you to choose a folder: your notes folder (an
 Obsidian vault, for example) or any other folder. Until you choose one, the wallpaper shows a
 built-in sample graph. It reads the folder, lays out the graph and draws it behind your
 desktop icons, on every Space and every display. The layout is cached, so later launches
@@ -73,7 +77,7 @@ placeholders aren't shown until they're downloaded again. To keep the whole fold
 Mac, right-click it in Finder and choose **Keep Downloaded** (macOS 15 and later), or turn off
 *Optimize Mac Storage* in System Settings → Apple Account → iCloud → iCloud Drive.
 
-Used the web version (obsidian-live-wallpaper)? Choose **Import Web Version Settings…** in the
+Used the web version ([notes-backdrop-web](https://github.com/william-ricchiuti/notes-backdrop-web))? Choose **Import Web Version Settings…** in the
 menu to bring your old `config.json` and custom presets over. See
 [Migrating from the web version](docs/migrating-from-web.md).
 
@@ -85,13 +89,13 @@ menu to bring your old `config.json` and custom presets over. See
 | Settings… | Themes, presets, colours, labels, layout and motion. Changes apply as you make them. |
 | Choose Folder… | Switch to another notes folder or any folder. |
 | Import Web Version Settings… | Read a `config.json` from the web version. |
-| Export PNG | Saves the current picture to `~/Pictures/Constellate/` and shows it in Finder. With several displays, it saves the first display's picture. |
+| Export PNG | Saves the current picture to `~/Pictures/Notes Backdrop/` and shows it in Finder. With several displays, it saves the first display's picture. |
 | Open Config File | Opens `config.json` in your text editor; edits apply when you save. |
-| Start at Login | Opens Constellate when you log in. |
+| Start at Login | Opens Notes Backdrop when you log in. |
 | Check for Updates… | Looks for a newer version now (DMG and Homebrew installs; the App Store updates its own copy). |
 
 Settings → App has **Show in Dock** (adds a Dock icon) and **Hide menu-bar icon**. With the
-icon hidden, open Constellate again from Applications or Spotlight (or click its Dock icon)
+icon hidden, open Notes Backdrop again from Applications or Spotlight (or click its Dock icon)
 and Settings opens, where you can turn the icon back on.
 
 ## Themes
@@ -112,7 +116,7 @@ Pick a theme or preset in **Settings…**. You can save your own presets there t
 
 ## Settings
 
-Settings are stored in `~/Library/Application Support/Constellate/config.json`, in the
+Settings are stored in `~/Library/Application Support/Notes Backdrop/config.json`, in the
 same format the web version used, so you can also edit the file by hand. The app watches it
 and applies changes when the file is saved. Invalid values are skipped (the rest of the file
 still applies) and logged.
@@ -125,7 +129,7 @@ motion, how the folder is read (`sourceKind`: `auto`, `obsidian`, `notes`, `logs
 
 ## Privacy
 
-Everything stays on your Mac. Constellate reads the notes in the folder you choose to find
+Everything stays on your Mac. Notes Backdrop reads the notes in the folder you choose to find
 links and tags (in any-folder mode it only looks at file names, sizes and dates), and never
 changes anything. No analytics, no crash reports, no account.
 
@@ -136,15 +140,15 @@ request carries (your IP address and the app's version in the user agent). Nothi
 in between. An update is downloaded only when there is one, and installed only after its
 signature checks out. Turn the daily check off in the update window ("Automatically check
 for updates") or with
-`defaults write com.williamricchiuti.vaultwallpaper SUEnableAutomaticChecks -bool NO`; the
+`defaults write com.williamricchiuti.notesbackdrop SUEnableAutomaticChecks -bool NO`; the
 menu's Check for Updates… still works. The Mac App Store version has no updater and makes no
 network requests.
 
 Its own files are:
 
-- `~/Library/Application Support/Constellate/`: `config.json`, `custom-presets.json` and
+- `~/Library/Application Support/Notes Backdrop/`: `config.json`, `custom-presets.json` and
   the cached layout (`layout.json`).
-- `~/Pictures/Constellate/`: PNGs you export.
+- `~/Pictures/Notes Backdrop/`: PNGs you export.
 
 ## Light on your Mac
 
@@ -157,19 +161,19 @@ within a few seconds.
 ## Uninstall
 
 Quit it from the menu, untick Start at Login first if you turned it on, and move the app to the
-Bin. With Homebrew, `brew uninstall --cask constellate` does both (`--zap` also removes
+Bin. With Homebrew, `brew uninstall --cask notes-backdrop` does both (`--zap` also removes
 everything below).
 
 To remove its settings and caches too, delete:
 
-- `~/Library/Application Support/Constellate/` (settings, layout cache, custom presets)
-- `~/Library/Caches/com.williamricchiuti.vaultwallpaper/` (including the updater's downloads)
-- `~/Library/Preferences/com.williamricchiuti.vaultwallpaper.plist` (update-check preferences)
-- `~/Library/HTTPStorages/com.williamricchiuti.vaultwallpaper/`,
-  `~/Library/WebKit/com.williamricchiuti.vaultwallpaper/` and
-  `~/Library/Saved Application State/com.williamricchiuti.vaultwallpaper.savedState/`, if present
+- `~/Library/Application Support/Notes Backdrop/` (settings, layout cache, custom presets)
+- `~/Library/Caches/com.williamricchiuti.notesbackdrop/` (including the updater's downloads)
+- `~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist` (update-check preferences)
+- `~/Library/HTTPStorages/com.williamricchiuti.notesbackdrop/`,
+  `~/Library/WebKit/com.williamricchiuti.notesbackdrop/` and
+  `~/Library/Saved Application State/com.williamricchiuti.notesbackdrop.savedState/`, if present
 
-Images you exported in `~/Pictures/Constellate/` are yours and stay.
+Images you exported in `~/Pictures/Notes Backdrop/` are yours and stay.
 
 Licences of the open-source code inside the app are in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), also shipped in the app
@@ -180,9 +184,9 @@ Licences of the open-source code inside the app are in
 Needs Rust (rustup) and the Xcode command line tools.
 
 ```bash
-cargo run --release -p constellate -- --vault ~/path/to/vault   # run without bundling
-packaging/build-app.sh                                              # dist/Constellate.app (universal)
-packaging/make-dmg.sh                                               # dist/Constellate-<version>.dmg
+cargo run --release -p notes-backdrop -- --vault ~/path/to/vault   # run without bundling
+packaging/build-app.sh                                              # dist/Notes Backdrop.app (universal)
+packaging/make-dmg.sh                                               # dist/Notes-Backdrop-<version>.dmg
 cargo test --workspace
 ```
 
@@ -198,7 +202,7 @@ and roadmap).
 ## The web version
 
 The original, browser-based version lives on at
-[obsidian-live-wallpaper](https://github.com/william-ricchiuti/obsidian-live-wallpaper) and
+[notes-backdrop-web](https://github.com/william-ricchiuti/notes-backdrop-web) and
 still runs on Windows and Linux through wallpaper hosts like Lively.
 
 ## Licence

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use super::{Config, ConfigError, Sanitized};
 
 /// The app's folder name in `~/Library/Application Support` and `~/Pictures`.
-pub const APP_DIR: &str = "Constellate";
+pub const APP_DIR: &str = "Notes Backdrop";
 
-/// `~/Library/Application Support/Constellate/config.json`, or `None` without `$HOME`.
+/// `~/Library/Application Support/Notes Backdrop/config.json`, or `None` without `$HOME`.
 /// In the App Store build `$HOME` is the sandbox container's `Data` folder.
 pub fn default_path() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn default_path_is_in_the_app_folder() {
         if let Some(p) = default_path() {
-            assert!(p.ends_with("Library/Application Support/Constellate/config.json"));
+            assert!(p.ends_with("Library/Application Support/Notes Backdrop/config.json"));
         }
     }
 }

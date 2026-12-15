@@ -7,64 +7,64 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		368F240261D75997CADEBA68 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D303F5B6CC5939D57364E4F0 /* PrivacyInfo.xcprivacy */; };
-		416423B0AAD57E3D59B3188E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 653FB4A4F09B8AB34898EB5A /* Assets.xcassets */; };
-		BBF08FECE097EAC2BA53659F /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 0D068F45D4B97F54504552CB /* THIRD-PARTY-NOTICES.txt */; };
+		3F1E6C807CBECBAD1F8C90E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FEB5C27F97C44D4AD52B7912 /* Assets.xcassets */; };
+		44C6F975A47CF67346EDFDE8 /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 1CFA35E5A7B7A75E52FED695 /* THIRD-PARTY-NOTICES.txt */; };
+		63F730B6E494A364BA3BEA71 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7CBF4D43824BC75261AB8691 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		004624C17B017C6D946E7C69 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		02103867DC9D2BDE6BC1F75E /* Constellate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Constellate.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0D068F45D4B97F54504552CB /* THIRD-PARTY-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "THIRD-PARTY-NOTICES.txt"; sourceTree = "<group>"; };
-		5B2B2439059FC193FAACDC39 /* entitlements.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = entitlements.plist; sourceTree = "<group>"; };
-		653FB4A4F09B8AB34898EB5A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		D303F5B6CC5939D57364E4F0 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		E4299923397334C517918735 /* xcode-build-phase.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "xcode-build-phase.sh"; sourceTree = "<group>"; };
+		0BC6D58F3D815A789D820AC7 /* NotesBackdrop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotesBackdrop.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1CFA35E5A7B7A75E52FED695 /* THIRD-PARTY-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "THIRD-PARTY-NOTICES.txt"; sourceTree = "<group>"; };
+		7CBF4D43824BC75261AB8691 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		C3F4E4DCD50AEFF8D9CC20FE /* entitlements.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = entitlements.plist; sourceTree = "<group>"; };
+		CA4B20E70BD63696514573C3 /* xcode-build-phase.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "xcode-build-phase.sh"; sourceTree = "<group>"; };
+		E4BC1AAEFA89301C0FB0BB9B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FEB5C27F97C44D4AD52B7912 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
-		1CDAB914BEE69131B58F412F /* rename-constellate-1a56be */ = {
+		44C342026BEF0A99EF74025B = {
 			isa = PBXGroup;
 			children = (
-				0D068F45D4B97F54504552CB /* THIRD-PARTY-NOTICES.txt */,
-				425E72B4BA8D19BEC0286D8F /* packaging */,
+				FEB5C27F97C44D4AD52B7912 /* Assets.xcassets */,
+				E4BC1AAEFA89301C0FB0BB9B /* Info.plist */,
+				A0144FA0B78796C94671853C /* rename-notes-backdrop */,
+				5FED0D4DC8473072A9D19075 /* Products */,
 			);
-			name = "rename-constellate-1a56be";
-			path = ..;
 			sourceTree = "<group>";
 		};
-		425E72B4BA8D19BEC0286D8F /* packaging */ = {
+		5FC0726D269D75177CBDA10A /* packaging */ = {
 			isa = PBXGroup;
 			children = (
-				E8BC0985FD101C80D301553F /* appstore */,
+				E5AF43A0817AA1A7BCAB387B /* appstore */,
 			);
 			path = packaging;
 			sourceTree = "<group>";
 		};
-		BA4CF6D292E18CFD4C9C0B4D = {
+		5FED0D4DC8473072A9D19075 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				653FB4A4F09B8AB34898EB5A /* Assets.xcassets */,
-				004624C17B017C6D946E7C69 /* Info.plist */,
-				1CDAB914BEE69131B58F412F /* rename-constellate-1a56be */,
-				DB3B1D368F323C83FC7D6DAD /* Products */,
-			);
-			sourceTree = "<group>";
-		};
-		DB3B1D368F323C83FC7D6DAD /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				02103867DC9D2BDE6BC1F75E /* Constellate.app */,
+				0BC6D58F3D815A789D820AC7 /* NotesBackdrop.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		E8BC0985FD101C80D301553F /* appstore */ = {
+		A0144FA0B78796C94671853C /* rename-notes-backdrop */ = {
 			isa = PBXGroup;
 			children = (
-				5B2B2439059FC193FAACDC39 /* entitlements.plist */,
-				D303F5B6CC5939D57364E4F0 /* PrivacyInfo.xcprivacy */,
-				E4299923397334C517918735 /* xcode-build-phase.sh */,
+				1CFA35E5A7B7A75E52FED695 /* THIRD-PARTY-NOTICES.txt */,
+				5FC0726D269D75177CBDA10A /* packaging */,
+			);
+			name = "rename-notes-backdrop";
+			path = ..;
+			sourceTree = "<group>";
+		};
+		E5AF43A0817AA1A7BCAB387B /* appstore */ = {
+			isa = PBXGroup;
+			children = (
+				C3F4E4DCD50AEFF8D9CC20FE /* entitlements.plist */,
+				7CBF4D43824BC75261AB8691 /* PrivacyInfo.xcprivacy */,
+				CA4B20E70BD63696514573C3 /* xcode-build-phase.sh */,
 			);
 			path = appstore;
 			sourceTree = "<group>";
@@ -72,74 +72,74 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		64BF6DB37DC8FD60A4C31707 /* Constellate */ = {
+		88B7B6C3AAAC07E0F6E329AC /* NotesBackdrop */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 7C2667384A930884C5A5EFE1 /* Build configuration list for PBXNativeTarget "Constellate" */;
+			buildConfigurationList = C7CD80322D08A96B04E1DEAC /* Build configuration list for PBXNativeTarget "NotesBackdrop" */;
 			buildPhases = (
-				A21CE30F27088A34D0EAA819 /* Sources */,
-				A16C2D8A3182EB90E0F7A32D /* Resources */,
-				B2F6536D18360D27AF1FABA7 /* Build the Rust app (cargo) */,
+				EC3E3E2E4C4B14045DF74742 /* Sources */,
+				AC9E8931E6293EA9379A6F75 /* Resources */,
+				2C859F1D07331A2E44AF5B9A /* Build the Rust app (cargo) */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = Constellate;
+			name = NotesBackdrop;
 			packageProductDependencies = (
 			);
-			productName = Constellate;
-			productReference = 02103867DC9D2BDE6BC1F75E /* Constellate.app */;
+			productName = NotesBackdrop;
+			productReference = 0BC6D58F3D815A789D820AC7 /* NotesBackdrop.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		05D7F115C19273B488C259B7 /* Project object */ = {
+		2286A52FEB8DB48B46E6330A /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
-					64BF6DB37DC8FD60A4C31707 = {
+					88B7B6C3AAAC07E0F6E329AC = {
 						DevelopmentTeam = 3AP82DL922;
 						ProvisioningStyle = Automatic;
 					};
 				};
 			};
-			buildConfigurationList = 8930DBD399328761B8446EBB /* Build configuration list for PBXProject "Constellate" */;
+			buildConfigurationList = E127B2070BD04D85E765C5FC /* Build configuration list for PBXProject "NotesBackdrop" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
 				en,
 			);
-			mainGroup = BA4CF6D292E18CFD4C9C0B4D;
+			mainGroup = 44C342026BEF0A99EF74025B;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = DB3B1D368F323C83FC7D6DAD /* Products */;
+			productRefGroup = 5FED0D4DC8473072A9D19075 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				64BF6DB37DC8FD60A4C31707 /* Constellate */,
+				88B7B6C3AAAC07E0F6E329AC /* NotesBackdrop */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A16C2D8A3182EB90E0F7A32D /* Resources */ = {
+		AC9E8931E6293EA9379A6F75 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				416423B0AAD57E3D59B3188E /* Assets.xcassets in Resources */,
-				368F240261D75997CADEBA68 /* PrivacyInfo.xcprivacy in Resources */,
-				BBF08FECE097EAC2BA53659F /* THIRD-PARTY-NOTICES.txt in Resources */,
+				3F1E6C807CBECBAD1F8C90E0 /* Assets.xcassets in Resources */,
+				63F730B6E494A364BA3BEA71 /* PrivacyInfo.xcprivacy in Resources */,
+				44C6F975A47CF67346EDFDE8 /* THIRD-PARTY-NOTICES.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		B2F6536D18360D27AF1FABA7 /* Build the Rust app (cargo) */ = {
+		2C859F1D07331A2E44AF5B9A /* Build the Rust app (cargo) */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -164,7 +164,7 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		A21CE30F27088A34D0EAA819 /* Sources */ = {
+		EC3E3E2E4C4B14045DF74742 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -174,7 +174,7 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		3FCFA0A2C321CA88D562C86E /* Debug */ = {
+		1190A7688F8862B203151956 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = "$(ARCHS_STANDARD)";
@@ -189,7 +189,40 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXECUTABLE_NAME = constellate;
+				EXECUTABLE_NAME = "notes-backdrop";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				INSTALL_PATH = /Applications;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				ONLY_ACTIVE_ARCH = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.notesbackdrop;
+				PRODUCT_NAME = "Notes Backdrop";
+				SDKROOT = macosx;
+				SKIP_INSTALL = NO;
+				STRIP_INSTALLED_PRODUCT = NO;
+			};
+			name = Release;
+		};
+		B170987E70195352BE9B3886 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = "$(ARCHS_STANDARD)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ../packaging/appstore/entitlements.plist;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXECUTABLE_NAME = "notes-backdrop";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				INSTALL_PATH = /Applications;
@@ -199,15 +232,15 @@
 				);
 				MARKETING_VERSION = 1.0.0;
 				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.vaultwallpaper;
-				PRODUCT_NAME = Constellate;
+				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.notesbackdrop;
+				PRODUCT_NAME = "Notes Backdrop";
 				SDKROOT = macosx;
 				SKIP_INSTALL = NO;
 				STRIP_INSTALLED_PRODUCT = NO;
 			};
 			name = Debug;
 		};
-		476D9CF009052DC07C7F795F /* Release */ = {
+		B9DDB5862A70F48619DAB34F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -264,40 +297,7 @@
 			};
 			name = Release;
 		};
-		631CA83765383165A6BDD7A3 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ARCHS = "$(ARCHS_STANDARD)";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = ../packaging/appstore/entitlements.plist;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				COMBINE_HIDPI_IMAGES = YES;
-				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				ENABLE_APP_SANDBOX = YES;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXECUTABLE_NAME = constellate;
-				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = Info.plist;
-				INSTALL_PATH = /Applications;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
-				MARKETING_VERSION = 1.0.0;
-				ONLY_ACTIVE_ARCH = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.vaultwallpaper;
-				PRODUCT_NAME = Constellate;
-				SDKROOT = macosx;
-				SKIP_INSTALL = NO;
-				STRIP_INSTALLED_PRODUCT = NO;
-			};
-			name = Release;
-		};
-		E4D9E0BA9545CB03165BA424 /* Debug */ = {
+		DA75C26A0E083BA70152D812 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -364,25 +364,25 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		7C2667384A930884C5A5EFE1 /* Build configuration list for PBXNativeTarget "Constellate" */ = {
+		C7CD80322D08A96B04E1DEAC /* Build configuration list for PBXNativeTarget "NotesBackdrop" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				3FCFA0A2C321CA88D562C86E /* Debug */,
-				631CA83765383165A6BDD7A3 /* Release */,
+				B170987E70195352BE9B3886 /* Debug */,
+				1190A7688F8862B203151956 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		8930DBD399328761B8446EBB /* Build configuration list for PBXProject "Constellate" */ = {
+		E127B2070BD04D85E765C5FC /* Build configuration list for PBXProject "NotesBackdrop" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				E4D9E0BA9545CB03165BA424 /* Debug */,
-				476D9CF009052DC07C7F795F /* Release */,
+				DA75C26A0E083BA70152D812 /* Debug */,
+				B9DDB5862A70F48619DAB34F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 05D7F115C19273B488C259B7 /* Project object */;
+	rootObject = 2286A52FEB8DB48B46E6330A /* Project object */;
 }

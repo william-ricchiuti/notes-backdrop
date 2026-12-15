@@ -1,9 +1,9 @@
 {
   "id": "constellate",
-  "name": "Constellate",
+  "name": "Notes Backdrop",
   "version": "0.1.0",
   "minAppVersion": "1.4.0",
-  "description": "Tells the Constellate desktop app (a note-graph wallpaper) which note you have open, through a small file in the vault. No network, no port.",
+  "description": "Tells the Notes Backdrop desktop app (a note-graph wallpaper) which note you have open, through a small file in the vault. No network, no port.",
   "author": "William Ricchiuti",
   "isDesktopOnly": true
 }

@@ -17,7 +17,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const web = process.argv[2];
-if (!web) { console.error('usage: config-js.js <obsidian-live-wallpaper checkout>'); process.exit(2); }
+if (!web) { console.error('usage: config-js.js <notes-backdrop-web checkout>'); process.exit(2); }
 const P = require(path.resolve(web, 'parser.js'));
 const presets = JSON.parse(fs.readFileSync(path.join(web, 'presets.json'), 'utf8'));
 const example = JSON.parse(fs.readFileSync(path.join(web, 'config.example.json'), 'utf8'));
