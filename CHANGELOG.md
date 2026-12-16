@@ -7,6 +7,12 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 
 ## [Unreleased]
 
+## [1.0.0-beta.2] - 2026-12-15
+
+Notes Backdrop: your notes link graph as a live Mac wallpaper. Notes Backdrop was previously
+called Constellate (and Vault Wallpaper before that). Same app, new name, and it now reads
+more than Obsidian.
+
 ### Added
 
 - Other notes apps: Logseq (pages, journals, tags, aliases, namespaces), Dendron (dotted
@@ -83,5 +89,6 @@ The first beta of the native macOS app, a rewrite of the web version
 
 - Native versions of most web themes (they draw with Default for now).
 
-[Unreleased]: https://github.com/william-ricchiuti/notes-backdrop/compare/v1.0.0-beta.1...HEAD
+[Unreleased]: https://github.com/william-ricchiuti/notes-backdrop/compare/v1.0.0-beta.2...HEAD
+[1.0.0-beta.2]: https://github.com/william-ricchiuti/notes-backdrop/releases/tag/v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/william-ricchiuti/notes-backdrop/releases/tag/v1.0.0-beta.1

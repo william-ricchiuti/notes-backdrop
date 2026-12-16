@@ -77,8 +77,8 @@ pub(crate) fn compute_targets(kind: LayoutKind, graph: &LayoutGraph, opts: &Layo
 
     // Notes grouped per tag, highest degree first (stable, like JavaScript's sort).
     let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
-    for i in 0..n {
-        if !graph.ghost[i] {
+    for (i, &ghost) in graph.ghost.iter().enumerate().take(n) {
+        if !ghost {
             groups.entry(tag_of(i)).or_default().push(i);
         }
     }
