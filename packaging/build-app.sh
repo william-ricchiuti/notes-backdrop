@@ -111,8 +111,8 @@ fi
 # Licences of everything compiled into the binary, plus Sparkle's (packaging/notices.sh).
 cp "$ROOT/THIRD-PARTY-NOTICES.txt" "$APP/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 
-# Icon: PNG -> .iconset -> .icns. The PNG is drawn by
-# `cargo run --release -p vw-render --example app_icon -- packaging/icon/icon-1024.png`.
+# Icon: PNG -> .iconset -> .icns. The PNG is rendered from packaging/icon/icon.svg by
+# packaging/icon/render-icon.sh.
 ICON_PNG="$ROOT/packaging/icon/icon-1024.png"
 ICON_KEY=""
 if [[ -f "$ICON_PNG" ]] && command -v iconutil >/dev/null && command -v sips >/dev/null; then

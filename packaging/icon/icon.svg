@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- Notes Backdrop app icon ("night sky, evolved", chosen 2026-12-15): a note graph over a
+     small Dock on a deep indigo night. Source of packaging/icon/icon-1024.png:
+     packaging/icon/render-icon.sh renders it. -->
+<defs>
+      <linearGradient id="a-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26206a"></stop><stop offset="1" stop-color="#120f33"></stop></linearGradient>
+      <radialGradient id="a-glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffffff" stop-opacity="0.9"></stop><stop offset="1" stop-color="#ffffff" stop-opacity="0"></stop></radialGradient>
+      <radialGradient id="a-warm" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffb78a" stop-opacity="0.95"></stop><stop offset="1" stop-color="#ffb78a" stop-opacity="0"></stop></radialGradient>
+      <filter id="a-shadow" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="14"></feGaussianBlur></filter><clipPath id="a-clip"><rect x="100" y="100" width="824" height="824" rx="186"></rect></clipPath>
+    </defs>
+
+      <rect x="100" y="114" width="824" height="824" rx="186" fill="#000" opacity="0.32" filter="url(#a-shadow)"></rect>
+      <g clip-path="url(#a-clip)">
+        <rect x="100" y="100" width="824" height="824" fill="url(#a-bg)"></rect>
+        <g fill="#ffffff" opacity="0.5"><circle cx="180" cy="200" r="3"></circle><circle cx="840" cy="230" r="4"></circle><circle cx="230" cy="640" r="3"></circle><circle cx="860" cy="600" r="3"></circle><circle cx="560" cy="170" r="3"></circle><circle cx="150" cy="420" r="2"></circle></g>
+        <g stroke="#c9c4ff" stroke-width="9" stroke-linecap="round" opacity="0.75" fill="none"><path d="M480 450 L300 330"></path><path d="M480 450 L330 600"></path><path d="M480 450 L640 300"></path><path d="M480 450 L700 500"></path><path d="M480 450 L530 320"></path><path d="M300 330 L430 230"></path><path d="M225 470 L330 600"></path><path d="M225 470 L370 420"></path><path d="M370 420 L300 330"></path><path d="M640 300 L790 350"></path><path d="M700 500 L790 350"></path><path d="M700 500 L625 600"></path><path d="M700 500 L800 585"></path><path d="M530 320 L430 230"></path><path d="M480 450 L570 645"></path></g>
+        <circle cx="480" cy="450" r="110" fill="url(#a-glow)" opacity="0.55"></circle>
+        <circle cx="570" cy="645" r="70" fill="url(#a-warm)"></circle>
+        <g fill="#efeeff"><circle cx="480" cy="450" r="40"></circle><circle cx="300" cy="330" r="20"></circle><circle cx="330" cy="600" r="24"></circle><circle cx="640" cy="300" r="22"></circle><circle cx="700" cy="500" r="28"></circle><circle cx="430" cy="230" r="13"></circle><circle cx="790" cy="350" r="14"></circle><circle cx="225" cy="470" r="13"></circle><circle cx="370" cy="420" r="11"></circle><circle cx="625" cy="600" r="12"></circle><circle cx="800" cy="585" r="11"></circle><circle cx="530" cy="320" r="10"></circle></g>
+        <circle cx="570" cy="645" r="22" fill="#ffd2b3"></circle>
+        <rect x="262" y="772" width="500" height="88" rx="30" fill="#ffffff" opacity="0.16"></rect>
+        <g><rect x="312" y="796" width="40" height="40" rx="11" fill="#8fb4ff"></rect><rect x="372" y="796" width="40" height="40" rx="11" fill="#ff9ec8"></rect><rect x="432" y="796" width="40" height="40" rx="11" fill="#7fe0ef"></rect><rect x="492" y="796" width="40" height="40" rx="11" fill="#ffd27a"></rect><rect x="552" y="796" width="40" height="40" rx="11" fill="#b7b0ff"></rect><rect x="612" y="796" width="40" height="40" rx="11" fill="#9be3a8"></rect><rect x="672" y="796" width="40" height="40" rx="11" fill="#ffb38a"></rect></g>
+      </g>
+    
+</svg>

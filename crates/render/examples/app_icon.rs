@@ -1,5 +1,8 @@
-//! Draws the app icon: a constellation (notes as stars, links as lines) shown as a Mac's
-//! wallpaper. Pure CPU, no GPU needed.
+//! Draws the Constellate-era app icon: a constellation (notes as stars, links as lines) shown
+//! as a Mac's wallpaper. Pure CPU, no GPU needed.
+//!
+//! No longer the shipped icon: since 2026-12-15 that is `packaging/icon/icon.svg`, rendered by
+//! `packaging/icon/render-icon.sh`. Kept for its other variants.
 //!
 //!   cargo run --release -p vw-render --example app_icon -- packaging/icon/icon-1024.png [desktop|dock|display]
 //!

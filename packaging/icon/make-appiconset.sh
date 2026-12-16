@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Writes xcode/Assets.xcassets/AppIcon.appiconset (the Xcode project's App Icon) from
 # packaging/icon/icon-1024.png: the ten macOS sizes plus Contents.json. Run it after
-# redrawing the icon (crates/render/examples/app_icon.rs) and commit the result.
+# changing the icon (edit packaging/icon/icon.svg, run packaging/icon/render-icon.sh) and
+# commit the result.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$ROOT/packaging/icon/icon-1024.png"
