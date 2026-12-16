@@ -9,4 +9,4 @@ pushed, posted, submitted or published until William approves that specific step
 | [tap.md](tap.md) | Homebrew tap README and description after the flip; corrected brew copy |
 | [release-notes.md](release-notes.md) | Notes for the first release under the new name |
 | [announcement.md](announcement.md) | Rename announcement (short and long) |
-| [listings.md](listings.md) | mac-apps and awesome-obsidian entries and PR bodies, tracker rows (held) |
+| [listings.md](listings.md) | mac-apps and awesome-obsidian entries and PR bodies, tracker rows (submitted 2026-12-15) |

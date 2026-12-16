@@ -1,9 +1,16 @@
-# Listing packets (held: submit only after the flip, with William's OK)
+# Listing packets
 
-**Status: HELD pending rename execution.** The "prepared listing packets" the rename brief
-mentions were not found on this Mac, in the vault, in Google Drive or in Claude artifacts
-(searched 2026-12-15), so these are written fresh. Check them against the originals if those
-turn up.
+**Status: SUBMITTED 2026-12-15** (flip step 11, approved by William).
+
+| Listing | PR | Placement | Status |
+|---|---|---|---|
+| [jeffreyjackson/mac-apps](https://github.com/jeffreyjackson/mac-apps): Screensavers and Wallpapers | [#193](https://github.com/jeffreyjackson/mac-apps/pull/193) | alphabetical, between Frostline and Octosaver | Open, awaiting review; its link check needs a maintainer to approve workflows for a first-time contributor |
+| [kmaasrud/awesome-obsidian](https://github.com/kmaasrud/awesome-obsidian): External Tools → Other | [#174](https://github.com/kmaasrud/awesome-obsidian/pull/174) | table row appended to the end of the section (its rule: maintainers order entries) | Open; the list looks dormant (no merge since 2023-11, ~80 open PRs) |
+
+Forks: `william-ricchiuti/mac-apps` and `william-ricchiuti/awesome-obsidian`, branch `add-notes-backdrop`.
+
+The "prepared listing packets" the rename brief mentions were never found (searched 2026-12-15),
+so the text below was written fresh and is what was submitted.
 
 ## mac-apps (open-source macOS apps list)
 
@@ -13,8 +20,8 @@ Entry line (verbatim from the brief):
 - [Notes Backdrop](https://github.com/william-ricchiuti/notes-backdrop) - Live desktop wallpaper drawn from your notes folder link graph.
 ```
 
-Placement: **Screensavers and Wallpapers**, alphabetically in the **N** range. Recompute the
-neighbours against the live list at submission time; don't guess them now.
+Placement: **Screensavers and Wallpapers**, alphabetically between Frostline and Octosaver
+(checked against the live list at submission).
 
 PR title: `Add Notes Backdrop`
 
@@ -39,14 +46,14 @@ icons in the entry.)
 
 ## awesome-obsidian
 
-Entry line:
+Entry (the list uses a Name | Description | Credits table in External Tools → Other):
 
 ```markdown
-- [Notes Backdrop](https://github.com/william-ricchiuti/notes-backdrop) - Your vault's link graph as a live macOS desktop wallpaper, updated as you write. Native app, no Obsidian required.
+| [Notes Backdrop](https://github.com/william-ricchiuti/notes-backdrop) | Your vault's link graph as a live macOS desktop wallpaper that updates as you write. Native app; Obsidian doesn't need to be running. | [William Ricchiuti](https://github.com/william-ricchiuti) |
 ```
 
-Placement: the section for tools / apps that work with Obsidian vaults (check the current
-headings at submission time). Mention the web version for Windows/Linux in the PR body only.
+Placement: appended to the end of External Tools → Other, as its CONTRIBUTING asks. The web
+version for Windows/Linux is mentioned in the PR body only.
 
 PR title: `Add Notes Backdrop (vault graph as desktop wallpaper)`
 
@@ -65,5 +72,5 @@ A web version for Windows and Linux: [notes-backdrop-web](https://github.com/wil
 
 | Listing | Entry | Status |
 |---|---|---|
-| mac-apps: Screensavers and Wallpapers | Notes Backdrop | Held, pending rename execution |
-| awesome-obsidian | Notes Backdrop | Held, pending rename execution |
+| mac-apps: Screensavers and Wallpapers | Notes Backdrop | Submitted 2026-12-15, PR #193 |
+| awesome-obsidian: External Tools → Other | Notes Backdrop | Submitted 2026-12-15, PR #174 |
