@@ -10,7 +10,7 @@ are for this text. Everything marked **TODO** needs William.
 | Name (30) | **Notes Backdrop** (14). Availability on the store not checked yet; fallback **Notes Backdrop: Wallpaper** (25). The app is called Notes Backdrop on the Mac either way |
 | Subtitle (30) | **Notes or any folder as a graph** (30). Fallback, notes only: "Your notes, as a living graph" (29) |
 | Bundle ID | `com.williamricchiuti.vaultwallpaper` (the existing record's; it can't change) |
-| SKU | `vaultwallpaper-mac` (existing record, Apple ID 6833131874) |
+| SKU | `com.williamricchiuti.vaultwallpaper` (existing record, Apple ID 6833131874) |
 | Primary category | Productivity |
 | Secondary category | Utilities |
 | Price | Free |

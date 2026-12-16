@@ -109,7 +109,7 @@ way you did for Developer ID:
 
 ### 3. The app record already exists
 
-The record is "Constellate: Graph Wallpaper" (Apple ID 6833131874, SKU `vaultwallpaper-mac`,
+The record is "Constellate: Graph Wallpaper" (Apple ID 6833131874, SKU `com.williamricchiuti.vaultwallpaper`,
 bundle ID `com.williamricchiuti.vaultwallpaper`), live since 2026-12-11. Updates go to it:
 existing users then get Notes Backdrop as an ordinary update and keep their settings (the
 sandbox container belongs to the bundle ID, which a record can't change).
@@ -252,7 +252,7 @@ App Store Connect, and the last steps publish.
 3. **Provisioning profile** (Profiles > +): Distribution > **Mac App Store Connect**, pick that
    App ID and your Apple Distribution certificate, name it "Notes Backdrop Mac App Store",
    download the `.provisionprofile`.
-4. **App record**: the existing "Constellate: Graph Wallpaper" record (SKU `vaultwallpaper-mac`);
+4. **App record**: the existing "Constellate: Graph Wallpaper" record (SKU `com.williamricchiuti.vaultwallpaper`);
    rename it to "Notes Backdrop" in App Information with version 1.1.
 5. **Agreements**: Business > the Free Apps agreement is active by default; nothing to sign for
    a free app beyond the Apple Developer Program License Agreement.
