@@ -114,11 +114,12 @@ Sparkle's window comes to the front.
 
 Same builds, key and localhost feed as above (`test1` build 9001, `test2` build 9002), plus:
 
-- **Prefs by path.** This Mac has an App Store sandbox container for the same bundle id
-  (`~/Library/Containers/com.williamricchiuti.notesbackdrop`, from the App Store tests).
-  With it, `defaults write com.williamricchiuti.notesbackdrop …` writes the *container's*
+- **Prefs by path.** If this Mac has an App Store sandbox container for the direct build's
+  bundle id, `defaults write com.williamricchiuti.notesbackdrop …` writes the *container's*
   prefs, which the unsandboxed direct build never reads, and the check silently doesn't
-  happen. Write to the file path instead:
+  happen. (Since the rename the App Store build has its own bundle id,
+  `com.williamricchiuti.vaultwallpaper`, so this only bites with an old test container.)
+  Writing to the file path always works:
 
   ```bash
   P=~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist

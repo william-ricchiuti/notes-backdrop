@@ -28,6 +28,12 @@ fi
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/crates/app/Cargo.toml" | head -n 1)"
 [[ -n "$VERSION" ]] || { echo "error: could not read version from crates/app/Cargo.toml" >&2; exit 1; }
 SHORT_VERSION="${VERSION%%[-+]*}"
+# The App Store's version string is its own (packaging/appstore/marketing-version): the store
+# listing started at 1.0 as Constellate, and every App Store update needs a higher version than
+# the last one, whatever the Cargo version says. Without the file, the Cargo version is used.
+if [[ -s "$ROOT/packaging/appstore/marketing-version" ]]; then
+  SHORT_VERSION="$(tr -d '[:space:]' <"$ROOT/packaging/appstore/marketing-version")"
+fi
 # shellcheck source=../build-number.sh
 source "$ROOT/packaging/build-number.sh"
 vw_build_number "$ROOT" || exit 1

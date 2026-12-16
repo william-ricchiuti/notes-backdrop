@@ -9,8 +9,8 @@ are for this text. Everything marked **TODO** needs William.
 |---|---|
 | Name (30) | **Notes Backdrop** (14). Availability on the store not checked yet; fallback **Notes Backdrop: Wallpaper** (25). The app is called Notes Backdrop on the Mac either way |
 | Subtitle (30) | **Notes or any folder as a graph** (30). Fallback, notes only: "Your notes, as a living graph" (29) |
-| Bundle ID | `com.williamricchiuti.notesbackdrop` |
-| SKU | `notesbackdrop-mac` |
+| Bundle ID | `com.williamricchiuti.vaultwallpaper` (the existing record's; it can't change) |
+| SKU | `vaultwallpaper-mac` (existing record, Apple ID 6833131874) |
 | Primary category | Productivity |
 | Secondary category | Utilities |
 | Price | Free |
@@ -101,18 +101,14 @@ notes,graph,markdown,folder,files,desktop,knowledge,zettelkasten,links,second br
 
 ## What's New
 
-First version:
+Version 1.1, the first App Store update. 1.0 shipped as "Constellate: Graph Wallpaper" on
+2026-12-11 from commit b49cac7, which already had the other notes apps, any-folder mode,
+Choose Folder…, the sample graph and Show in Dock; so for App Store users 1.1 is the rename:
 
-> First release.
-
-If the first App Store version ships after "beyond Obsidian" lands in a later update, use:
-
-> • Works with more than Obsidian: Logseq, Dendron, Foam, Zettlr, org-roam and plain Markdown
->   notes, or any folder, where every file is a dot linked to its folder.
-> • The app detects the kind of folder; change it in Settings with "Read as".
-> • "Choose Vault…" is now "Choose Folder…". With no folder chosen, a sample graph shows.
-> • Big folders: up to 35,000 files, with build folders and caches skipped. Files in iCloud
->   are never downloaded.
+> Constellate is now Notes Backdrop. Same app, new name: your settings, folder and presets
+> carry over.
+> • The optional companion plugin for Obsidian now uses the folder "notes-backdrop". If you
+>   installed it as "constellate", it keeps working.
 
 ## Screenshots
 

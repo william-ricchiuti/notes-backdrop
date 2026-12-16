@@ -8,8 +8,11 @@
 //! - The old preferences domain (Sparkle's update-check choices) → the new one, only while
 //!   the new one is empty.
 //!
-//! The App Store build is sandboxed: its container is new with the new bundle id, and it can't
-//! read the old one, so it skips all of this. (Only test builds of it ever existed.)
+//! The App Store build keeps the old bundle id: its store record ("Constellate: Graph Wallpaper",
+//! live since 2026-12-11) can't change it. So it is the same app to macOS, with the same sandbox
+//! container, preferences and login item; only the folder name inside the container changed.
+//! For it this copies the container's `Constellate` folder to `Notes Backdrop` (and does nothing
+//! else: there is no other domain to copy and no other app to warn about).
 //!
 //! Not migrated: exported PNGs stay in `~/Pictures/Constellate/` (they're the user's files);
 //! Start at Login belongs to the old app and has to be turned on again; the settings window's
@@ -26,6 +29,9 @@ use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
 pub const OLD_BUNDLE_ID: &str = "com.williamricchiuti.vaultwallpaper";
 /// The old app's folder in `~/Library/Application Support`.
 pub const OLD_APP_DIR: &str = "Constellate";
+/// Its name before that (Vault Wallpaper builds, including early App Store builds). Used only
+/// when there is no `Constellate` folder.
+pub const OLDER_APP_DIR: &str = "Vault Wallpaper";
 /// The old app's name, for the messages.
 const OLD_NAME: &str = "Constellate";
 /// Written into the new folder once the copy has been tried, so it runs only once.
@@ -117,16 +123,39 @@ fn old_app_running() -> bool {
 
 /// Runs the one-time migration for the default config location `new_dir`, then warns if the
 /// old app is still running. Call it before the config is loaded.
+/// The old app's folder in `parent` (Application Support): `Constellate`, else `Vault Wallpaper`,
+/// else `Constellate` (which doesn't exist, so there is nothing to copy).
+fn old_dir_in(parent: &Path) -> PathBuf {
+    [OLD_APP_DIR, OLDER_APP_DIR]
+        .iter()
+        .map(|d| parent.join(d))
+        .find(|d| d.is_dir())
+        .unwrap_or_else(|| parent.join(OLD_APP_DIR))
+}
+
+/// Whether this build still has the old bundle id (the App Store build).
+fn same_app_as_old() -> bool {
+    NSBundle::mainBundle().bundleIdentifier().is_some_and(|id| id.to_string() == OLD_BUNDLE_ID)
+}
+
 pub fn run(new_dir: &Path) {
-    if crate::bookmark::sandboxed() {
-        return;
-    }
     let Some(new_parent) = new_dir.parent() else { return };
-    let old_dir = new_parent.join(OLD_APP_DIR);
+    let old_dir = old_dir_in(new_parent);
+    let same_app = same_app_as_old();
     let first = !new_dir.join(MARKER).exists();
     let outcome = copy_support(&old_dir, new_dir);
-    let prefs = first && matches!(outcome, Ok(Outcome::Copied(_)) | Ok(Outcome::NewConfigExists)) && copy_preferences();
+    let prefs = !same_app
+        && first
+        && matches!(outcome, Ok(Outcome::Copied(_)) | Ok(Outcome::NewConfigExists))
+        && copy_preferences();
     match &outcome {
+        Ok(Outcome::Copied(files)) if same_app => {
+            eprintln!("migrate: copied {} file(s) from {} (same app)", files.len(), old_dir.display());
+            crate::desktop::notice(
+                &format!("{OLD_NAME} is now Notes Backdrop"),
+                "Same app, new name. Your settings, presets, folder and Start at Login carry on as before.",
+            );
+        }
         Ok(Outcome::Copied(files)) => {
             eprintln!("migrate: copied {} file(s) from {} (prefs: {prefs})", files.len(), old_dir.display());
             crate::desktop::notice(
@@ -141,7 +170,7 @@ pub fn run(new_dir: &Path) {
         Ok(_) => {}
         Err(e) => eprintln!("migrate: could not copy {}: {e}", old_dir.display()),
     }
-    if old_app_running() {
+    if !same_app && old_app_running() {
         crate::desktop::notice(
             &format!("{OLD_NAME} is still running"),
             &format!(
@@ -197,6 +226,16 @@ mod tests {
         assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), "new");
         assert!(new.join(MARKER).exists());
         assert_eq!(fs::read_to_string(old.join("config.json")).unwrap(), "old");
+    }
+
+    #[test]
+    fn prefers_constellate_then_vault_wallpaper() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(old_dir_in(t.path()), t.path().join("Constellate"), "neither exists");
+        fs::create_dir(t.path().join("Vault Wallpaper")).unwrap();
+        assert_eq!(old_dir_in(t.path()), t.path().join("Vault Wallpaper"));
+        fs::create_dir(t.path().join("Constellate")).unwrap();
+        assert_eq!(old_dir_in(t.path()), t.path().join("Constellate"), "the newer name wins");
     }
 
     #[test]

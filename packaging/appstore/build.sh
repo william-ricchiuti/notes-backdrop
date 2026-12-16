@@ -23,7 +23,11 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 cd "$ROOT"
 
 APP_NAME="Notes Backdrop"
-BUNDLE_ID="com.williamricchiuti.notesbackdrop"
+# The App Store build keeps the bundle id of its existing App Store record ("Constellate: Graph
+# Wallpaper", live since 2026-12-11): a record's bundle id can't change, and the sandbox
+# container (settings, folder access) belongs to it. The direct build (DMG, Homebrew) uses
+# com.williamricchiuti.notesbackdrop.
+BUNDLE_ID="com.williamricchiuti.vaultwallpaper"
 BIN_NAME="notes-backdrop"
 MIN_MACOS="13.0"
 CATEGORY="public.app-category.productivity"
@@ -71,6 +75,12 @@ fi
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' crates/app/Cargo.toml | head -n 1)"
 [[ -n "$VERSION" ]] || { echo "error: could not read version from crates/app/Cargo.toml" >&2; exit 1; }
 SHORT_VERSION="${VERSION%%[-+]*}"
+# The App Store's version string is its own (packaging/appstore/marketing-version): the store
+# listing started at 1.0 as Constellate, and every App Store update needs a higher version than
+# the last one, whatever the Cargo version says. Without the file, the Cargo version is used.
+if [[ -s "$HERE/marketing-version" ]]; then
+  SHORT_VERSION="$(tr -d '[:space:]' <"$HERE/marketing-version")"
+fi
 # App Store Connect rejects an upload whose CFBundleVersion isn't higher than the last one
 # for the same CFBundleShortVersionString. The commit count only goes up along main;
 # build-number.sh refuses a shallow clone or a commit that isn't on origin/main.

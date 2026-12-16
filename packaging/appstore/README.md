@@ -44,7 +44,7 @@ ordinary Xcode:
 | Info.plist | `xcode/Info.plist`, the same keys as `build.sh` writes (keep the two in step) |
 | Resources | `PrivacyInfo.xcprivacy`, `THIRD-PARTY-NOTICES.txt` |
 | Signing | automatic, team `3AP82DL922`, hardened runtime, `entitlements.plist`, App Sandbox on |
-| Bundle ID | `com.williamricchiuti.notesbackdrop`, category Productivity, macOS 13.0+ |
+| Bundle ID | `com.williamricchiuti.vaultwallpaper` (the existing App Store record's; the DMG uses `com.williamricchiuti.notesbackdrop`), category Productivity, macOS 13.0+ |
 
 The build-number check applies here too: archive from `main` after `git pull`, or Xcode stops
 with "HEAD is not on origin/main". The project is generated from `xcode/project.yml` by
@@ -77,7 +77,7 @@ are once; 4–6 are every release.
 2. Close Settings. In the left sidebar click the blue **NotesBackdrop** project icon, then
    under TARGETS click **NotesBackdrop**, then the **Signing & Capabilities** tab.
 3. Check: **Automatically manage signing** is ticked, **Team** is "William Ricchiuti",
-   **Bundle Identifier** is `com.williamricchiuti.notesbackdrop`. App Sandbox and Hardened
+   **Bundle Identifier** is `com.williamricchiuti.vaultwallpaper`. App Sandbox and Hardened
    Runtime are listed below with the entitlements from `entitlements.plist`.
 4. Xcode now registers the bundle ID and makes a development certificate and profile for
    you; wait for the spinner next to "Provisioning Profile" to finish. It should say
@@ -99,21 +99,25 @@ way you did for Developer ID:
 3. Import each one (double-clicking gave error -25294 before):
    `security import ~/Downloads/<file>.cer -k ~/Library/Keychains/login.keychain-db`.
    Check with `security find-identity -v`.
-4. Identifiers > **+** > App IDs > App > macOS, explicit `com.williamricchiuti.notesbackdrop`
-   (skip if Xcode already registered it). Profiles > **+** > **Mac App Store Connect** > that
+4. Identifiers: `com.williamricchiuti.vaultwallpaper` is already registered (it's the App
+   Store record's). Profiles > **+** > **Mac App Store Connect** > that
    App ID > your Apple Distribution certificate > name "Notes Backdrop Mac App Store" >
    Download, then double-click the profile.
 5. Back in Xcode, keep automatic signing; in step 5 below choose **Manually manage signing**
    and pick that certificate and profile. (Or skip Xcode: [What William does](#what-william-does)
    uses the same files with `build.sh` and Transporter.)
 
-### 3. Make the app record in App Store Connect
+### 3. The app record already exists
 
-1. appstoreconnect.apple.com > **Apps** > **+** (top left) > **New App**.
-2. Platform **macOS**; Name **Notes Backdrop** (if it is taken, **Notes Backdrop: Wallpaper**); Primary language
-   **English (U.S.)**; Bundle ID **com.williamricchiuti.notesbackdrop** (it appears in the
-   list once Xcode or you registered it); SKU **notesbackdrop-mac**; User Access **Full
-   Access**. Click **Create**.
+The record is "Constellate: Graph Wallpaper" (Apple ID 6833131874, SKU `vaultwallpaper-mac`,
+bundle ID `com.williamricchiuti.vaultwallpaper`), live since 2026-12-11. Updates go to it:
+existing users then get Notes Backdrop as an ordinary update and keep their settings (the
+sandbox container belongs to the bundle ID, which a record can't change).
+
+1. App Store Connect > the app > **macOS App** > **+** next to the version list > version
+   **1.1** (`packaging/appstore/marketing-version`; it must be higher than the live 1.0).
+2. **App Information** > Name: **Notes Backdrop** (if taken, **Notes Backdrop: Wallpaper**).
+   The new name goes live with the version.
 
 ### 4. Archive
 
@@ -182,7 +186,8 @@ The code is the same in both builds. It checks at run time whether it is sandbox
   once. Code: `crates/app/src/bookmark.rs`, `open_vault_or_ask` and `choose_vault` in `main.rs`.
 - **Paths.** Everything is under `$HOME`, which the sandbox points at the container, so config,
   layout cache, custom presets and the bookmark live in
-  `~/Library/Containers/com.williamricchiuti.notesbackdrop/Data/Library/Application Support/Notes Backdrop/`.
+  `~/Library/Containers/com.williamricchiuti.vaultwallpaper/Data/Library/Application Support/Notes Backdrop/`
+  (copied once from the container's `Constellate` folder by `crates/app/src/migrate.rs`).
   Export PNG writes `~/Pictures/Notes Backdrop/` through the container's `Pictures` link
   (pictures entitlement) and resolves it so Finder shows the real folder.
 - **Import Web Version Settings…** reads the file picked in the open panel. The sandbox lets the
@@ -243,15 +248,12 @@ App Store Connect, and the last steps publish.
      "3rd Party Mac Developer Installer: …").
    Check: `security find-identity -v` lists both. (The Developer ID certificate for the DMG
    is a different one and can't be used here.)
-2. **App ID** (developer.apple.com > Certificates, IDs & Profiles > Identifiers > +): App IDs >
-   App, platform macOS, explicit bundle ID `com.williamricchiuti.notesbackdrop`, description
-   "Notes Backdrop". No capabilities need ticking (App Sandbox isn't one).
+2. **App ID**: `com.williamricchiuti.vaultwallpaper`, already registered for the existing record.
 3. **Provisioning profile** (Profiles > +): Distribution > **Mac App Store Connect**, pick that
    App ID and your Apple Distribution certificate, name it "Notes Backdrop Mac App Store",
    download the `.provisionprofile`.
-4. **App record** (App Store Connect > Apps > + > New App): platform macOS, name
-   "Notes Backdrop" (if it is taken, "Notes Backdrop: Wallpaper"), primary language English (U.S.), bundle ID
-   `com.williamricchiuti.notesbackdrop`, SKU `notesbackdrop-mac`, full access.
+4. **App record**: the existing "Constellate: Graph Wallpaper" record (SKU `vaultwallpaper-mac`);
+   rename it to "Notes Backdrop" in App Information with version 1.1.
 5. **Agreements**: Business > the Free Apps agreement is active by default; nothing to sign for
    a free app beyond the Apple Developer Program License Agreement.
 6. For command-line uploads, an **App Store Connect API key** (Users and Access > Integrations >

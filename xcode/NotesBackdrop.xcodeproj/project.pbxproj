@@ -7,17 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2029AA9105BF590A04BA0119 /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 08DF12C9BC50143F1F9A6C5A /* THIRD-PARTY-NOTICES.txt */; };
 		3F1E6C807CBECBAD1F8C90E0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FEB5C27F97C44D4AD52B7912 /* Assets.xcassets */; };
-		44C6F975A47CF67346EDFDE8 /* THIRD-PARTY-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 1CFA35E5A7B7A75E52FED695 /* THIRD-PARTY-NOTICES.txt */; };
-		63F730B6E494A364BA3BEA71 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7CBF4D43824BC75261AB8691 /* PrivacyInfo.xcprivacy */; };
+		4504F12F3BE8112DF2C69C26 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BE65787735EB6DB5F2BCF34E /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		08DF12C9BC50143F1F9A6C5A /* THIRD-PARTY-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "THIRD-PARTY-NOTICES.txt"; sourceTree = "<group>"; };
 		0BC6D58F3D815A789D820AC7 /* NotesBackdrop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NotesBackdrop.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		1CFA35E5A7B7A75E52FED695 /* THIRD-PARTY-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "THIRD-PARTY-NOTICES.txt"; sourceTree = "<group>"; };
-		7CBF4D43824BC75261AB8691 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		C3F4E4DCD50AEFF8D9CC20FE /* entitlements.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = entitlements.plist; sourceTree = "<group>"; };
-		CA4B20E70BD63696514573C3 /* xcode-build-phase.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "xcode-build-phase.sh"; sourceTree = "<group>"; };
+		4186F4A09E111428B25AA9AB /* entitlements.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = entitlements.plist; sourceTree = "<group>"; };
+		82CE6FE1371EA5AD3498B25B /* xcode-build-phase.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "xcode-build-phase.sh"; sourceTree = "<group>"; };
+		BE65787735EB6DB5F2BCF34E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E4BC1AAEFA89301C0FB0BB9B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FEB5C27F97C44D4AD52B7912 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -28,17 +28,19 @@
 			children = (
 				FEB5C27F97C44D4AD52B7912 /* Assets.xcassets */,
 				E4BC1AAEFA89301C0FB0BB9B /* Info.plist */,
-				A0144FA0B78796C94671853C /* rename-notes-backdrop */,
+				5BC7BB39807755E9847F941E /* vault-wallpaper */,
 				5FED0D4DC8473072A9D19075 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		5FC0726D269D75177CBDA10A /* packaging */ = {
+		5BC7BB39807755E9847F941E /* vault-wallpaper */ = {
 			isa = PBXGroup;
 			children = (
-				E5AF43A0817AA1A7BCAB387B /* appstore */,
+				08DF12C9BC50143F1F9A6C5A /* THIRD-PARTY-NOTICES.txt */,
+				D2119BF43067C375AEE2B85F /* packaging */,
 			);
-			path = packaging;
+			name = "vault-wallpaper";
+			path = ..;
 			sourceTree = "<group>";
 		};
 		5FED0D4DC8473072A9D19075 /* Products */ = {
@@ -49,22 +51,20 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		A0144FA0B78796C94671853C /* rename-notes-backdrop */ = {
+		D2119BF43067C375AEE2B85F /* packaging */ = {
 			isa = PBXGroup;
 			children = (
-				1CFA35E5A7B7A75E52FED695 /* THIRD-PARTY-NOTICES.txt */,
-				5FC0726D269D75177CBDA10A /* packaging */,
+				F1EE7ADC17D03770C17F07AC /* appstore */,
 			);
-			name = "rename-notes-backdrop";
-			path = ..;
+			path = packaging;
 			sourceTree = "<group>";
 		};
-		E5AF43A0817AA1A7BCAB387B /* appstore */ = {
+		F1EE7ADC17D03770C17F07AC /* appstore */ = {
 			isa = PBXGroup;
 			children = (
-				C3F4E4DCD50AEFF8D9CC20FE /* entitlements.plist */,
-				7CBF4D43824BC75261AB8691 /* PrivacyInfo.xcprivacy */,
-				CA4B20E70BD63696514573C3 /* xcode-build-phase.sh */,
+				4186F4A09E111428B25AA9AB /* entitlements.plist */,
+				BE65787735EB6DB5F2BCF34E /* PrivacyInfo.xcprivacy */,
+				82CE6FE1371EA5AD3498B25B /* xcode-build-phase.sh */,
 			);
 			path = appstore;
 			sourceTree = "<group>";
@@ -131,8 +131,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				3F1E6C807CBECBAD1F8C90E0 /* Assets.xcassets in Resources */,
-				63F730B6E494A364BA3BEA71 /* PrivacyInfo.xcprivacy in Resources */,
-				44C6F975A47CF67346EDFDE8 /* THIRD-PARTY-NOTICES.txt in Resources */,
+				4504F12F3BE8112DF2C69C26 /* PrivacyInfo.xcprivacy in Resources */,
+				2029AA9105BF590A04BA0119 /* THIRD-PARTY-NOTICES.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -199,7 +199,7 @@
 				);
 				MARKETING_VERSION = 1.0.0;
 				ONLY_ACTIVE_ARCH = NO;
-				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.notesbackdrop;
+				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.vaultwallpaper;
 				PRODUCT_NAME = "Notes Backdrop";
 				SDKROOT = macosx;
 				SKIP_INSTALL = NO;
@@ -232,7 +232,7 @@
 				);
 				MARKETING_VERSION = 1.0.0;
 				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.notesbackdrop;
+				PRODUCT_BUNDLE_IDENTIFIER = com.williamricchiuti.vaultwallpaper;
 				PRODUCT_NAME = "Notes Backdrop";
 				SDKROOT = macosx;
 				SKIP_INSTALL = NO;

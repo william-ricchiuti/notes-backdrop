@@ -6,14 +6,14 @@
 # Usage: packaging/appstore/build.sh --dry-run && packaging/appstore/sandbox-check.sh
 #
 # It reads, never deletes, the container at
-# ~/Library/Containers/com.williamricchiuti.notesbackdrop. For a true first run, quit the app
+# ~/Library/Containers/com.williamricchiuti.vaultwallpaper. For a true first run, quit the app
 # and move that folder to the Trash first.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="${1:-$ROOT/dist/appstore/Notes Backdrop.app}"
 BIN="$APP/Contents/MacOS/notes-backdrop"
-SUPPORT="$HOME/Library/Containers/com.williamricchiuti.notesbackdrop/Data/Library/Application Support/Notes Backdrop"
+SUPPORT="$HOME/Library/Containers/com.williamricchiuti.vaultwallpaper/Data/Library/Application Support/Notes Backdrop"
 LOGS="$(mktemp -d -t vw-sandbox-check)"
 ERR="$LOGS/app.err"
 SBX="$LOGS/sandbox.log"

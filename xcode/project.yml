@@ -38,7 +38,8 @@ targets:
       base:
         PRODUCT_NAME: "Notes Backdrop"
         EXECUTABLE_NAME: notes-backdrop
-        PRODUCT_BUNDLE_IDENTIFIER: com.williamricchiuti.notesbackdrop
+        # The existing App Store record's bundle id (it can't change); see packaging/appstore/build.sh.
+        PRODUCT_BUNDLE_IDENTIFIER: com.williamricchiuti.vaultwallpaper
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
         # Placeholders: the build phase writes the real ones (Cargo.toml version, commit count).
