@@ -546,10 +546,11 @@ credentials (notarization, making the repo public, releases) still waits for him
 4. **Minimum macOS.** ✅ Decided 2026-11-05: macOS 13 Ventura and up, universal binary (Apple Silicon +
    Intel). README says "tested on macOS 26–27".
 5. **Name and bundle id.** ✅ Name **Notes Backdrop**, bundle id
-   `com.williamricchiuti.notesbackdrop` (both decided 2026-12-15; it was Constellate, and
-   Vault Wallpaper, with `com.williamricchiuti.vaultwallpaper` before). An App Store record's
-   bundle id can't change, so the new id needs a new App Store Connect record and SKU; the old
-   record (a test build uploaded 2026-11-10, used only by William) stays as it is. No
+   `com.williamricchiuti.notesbackdrop` for the DMG and Homebrew build (both decided 2026-12-15;
+   it was Constellate, and Vault Wallpaper, with `com.williamricchiuti.vaultwallpaper` before).
+   The App Store build keeps `com.williamricchiuti.vaultwallpaper` (decided 2026-12-15): its
+   record, "Constellate: Graph Wallpaper", has been live since 2026-12-11, a record's bundle id
+   can't change, and keeping it lets App Store users update in place with their settings. No
    "Obsidian" in the app name.
 6. **Distribution.** ✅ Default taken 2026-11-06: signed and notarized DMG on GitHub Releases plus a
    Homebrew cask in William's own tap. Mac App Store later, if ever.

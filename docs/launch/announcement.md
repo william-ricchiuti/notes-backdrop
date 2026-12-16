@@ -1,8 +1,9 @@
 # Launch announcement (draft, nothing posted)
 
-Notes Backdrop 1.0.0-beta.2 is its first public release, so this is written as a launch, not a
-rename. The old names get one line at the end: almost nobody saw them (Constellate was never
-released; Vault Wallpaper's only beta was withdrawn).
+Notes Backdrop 1.0.0-beta.2 is its first release under this name, so this is written as a launch,
+not a rename. The old names get one line at the end. Vault Wallpaper's only beta was withdrawn;
+Constellate has been on the Mac App Store since 2026-12-11 as "Constellate: Graph Wallpaper",
+and that listing becomes Notes Backdrop with version 1.1, so post after 1.1 is live there.
 
 Every claim here is checked against the README and the live release (2026-12-15). Post where
 William shares his work; GitHub needs nothing more (README, release notes and redirects

@@ -19,10 +19,10 @@ under an old name in his account afterwards: that breaks GitHub's redirect.
 | 11 | Submit the listing packets in [listings.md](listings.md) (recompute neighbours first) | 10 | PR links recorded |
 | 12 | Announce last ([announcement.md](announcement.md)) | 11 | — |
 
-App Store (separate, any time after 3): the bundle id changed, so this needs a **new** App
-Store Connect record (SKU `notesbackdrop-mac`); check whether the name "Notes Backdrop" is
-free (fallback "Notes Backdrop: Wallpaper"). The old record (`com.williamricchiuti.vaultwallpaper`,
-test build 2026-11-10) stays as it is.
+App Store (separate): the existing record "Constellate: Graph Wallpaper" (live since
+2026-12-11) gets version 1.1 as Notes Backdrop, keeping its bundle id
+`com.williamricchiuti.vaultwallpaper` and SKU `vaultwallpaper-mac`; rename it in App
+Information (fallback "Notes Backdrop: Wallpaper"). See packaging/appstore/README.md.
 
 Before step 5: rename `## [Unreleased]` in `CHANGELOG.md` to `## [1.0.0-beta.2] - <date>`
 (release.sh takes the notes from that section) and bump `crates/app/Cargo.toml`.

@@ -37,7 +37,10 @@ more than Obsidian.
   `Notes-Backdrop-<version>.dmg`, Homebrew cask `notes-backdrop`, bundle id
   `com.williamricchiuti.notesbackdrop`), with a new icon. It was called Constellate during
   development, and Vault Wallpaper before that. 1.0.0-beta.1 was published briefly as Vault
-  Wallpaper (2026-11-09) and then withdrawn; nothing was released as Constellate.
+  Wallpaper (2026-11-09) and then withdrawn. On the Mac App Store it shipped as
+  "Constellate: Graph Wallpaper" (1.0, 2026-12-11); that listing becomes Notes Backdrop with its
+  next update and keeps its bundle id, `com.williamricchiuti.vaultwallpaper`, so App Store users
+  keep their settings.
 - The Obsidian companion plugin's id is now `notes-backdrop` (folder
   `.obsidian/plugins/notes-backdrop/`). The app still reads the old `constellate` folder, so
   an existing install keeps working; if both are present the newer state wins.
