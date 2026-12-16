@@ -2,7 +2,8 @@
 //! `custom-presets.json` next to it) into this app's config.
 //!
 //! The web version keeps its config next to wherever it runs: `config.json` in a git
-//! checkout, or `obsidian-live-wallpaper.config.json` in the folder `npx` ran from. There
+//! checkout, or `notes-backdrop.config.json` (before its rename,
+//! `obsidian-live-wallpaper.config.json`) in the folder `npx` ran from. There
 //! is no fixed path to look in, so the user picks the file.
 
 use std::fs;

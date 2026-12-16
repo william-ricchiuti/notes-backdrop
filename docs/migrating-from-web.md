@@ -11,7 +11,8 @@ The web version keeps its config next to where it runs:
 | How you ran it | Config file |
 |---|---|
 | A git clone (`npm start`) | `config.json` in the clone's folder |
-| `npx obsidian-live-wallpaper` | `obsidian-live-wallpaper.config.json` in the folder you ran it from |
+| `npx notes-backdrop-web` | `notes-backdrop.config.json` in the folder you ran it from |
+| `npx obsidian-live-wallpaper` (its name before the rename) | `obsidian-live-wallpaper.config.json` in the folder you ran it from |
 | `--config <file>` | that file |
 
 Custom presets saved in its settings page are in `custom-presets.json` in the same folder.
