@@ -50,8 +50,8 @@ app works with their folders in the description is fine.
 > downloaded.
 >
 > MADE TO BE LEFT ON
-> • Still by default. A wallpaper with nothing new to show draws nothing at all, so it costs
->   no battery while you work.
+> • Still by default. A wallpaper with nothing new to show draws nothing at all, so it uses
+>   almost no battery while you work.
 > • Motion is opt-in and gentle: slow drifts and breathing glow, designed for low frame
 >   rates.
 > • Motion pauses in Low Power Mode and on battery, and everything stops while the screen

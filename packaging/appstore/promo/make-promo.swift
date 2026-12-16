@@ -15,7 +15,7 @@ let shots = [
   Shot(file: "1-night-sky", headline: "Your notes, as a night sky.",
        subline: "Every note is a star, every link a line. Right on your desktop.", dark: true),
   Shot(file: "2-aurora-lite", headline: "Calm by design.",
-       subline: "It draws nothing when nothing changes, so it costs no battery.", dark: true),
+       subline: "It draws nothing when nothing changes, so it costs almost no battery.", dark: true),
   Shot(file: "3-ink-paper", headline: "Ink on warm paper.",
        subline: "Save a note and a little ink bleeds into the page.", dark: false),
   Shot(file: "4-pulse-burst", headline: "See what you just wrote.",

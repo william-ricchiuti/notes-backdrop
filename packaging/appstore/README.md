@@ -64,7 +64,8 @@ are once; 4–6 are every release.
 
 ### 1. Open the project
 
-1. In Terminal: `cd ~/dev/notes-backdrop && git checkout main && git pull`.
+1. In Terminal: `cd` into your clone (on William's Mac it's still the folder `~/dev/vault-wallpaper`;
+   its remote is `william-ricchiuti/notes-backdrop`), then `git checkout main && git pull`.
 2. `open xcode/NotesBackdrop.xcodeproj` (or double-click it in Finder).
 3. If Xcode asks whether to trust or open the project, say yes: its build script runs
    `cargo` from this repository.
@@ -73,8 +74,8 @@ are once; 4–6 are every release.
 
 1. **Xcode > Settings… > Accounts.** Your Apple ID should be listed, with the team
    "William Ricchiuti". If not: **+** > Apple ID > sign in.
-2. Close Settings. In the left sidebar click the blue **Notes Backdrop** project icon, then
-   under TARGETS click **Notes Backdrop**, then the **Signing & Capabilities** tab.
+2. Close Settings. In the left sidebar click the blue **NotesBackdrop** project icon, then
+   under TARGETS click **NotesBackdrop**, then the **Signing & Capabilities** tab.
 3. Check: **Automatically manage signing** is ticked, **Team** is "William Ricchiuti",
    **Bundle Identifier** is `com.williamricchiuti.notesbackdrop`. App Sandbox and Hardened
    Runtime are listed below with the entitlements from `entitlements.plist`.
@@ -116,7 +117,7 @@ way you did for Developer ID:
 
 ### 4. Archive
 
-1. At the top of the Xcode window, the scheme reads **Notes Backdrop** and the destination
+1. At the top of the Xcode window, the scheme reads **NotesBackdrop** and the destination
    **My Mac** (or Any Mac).
 2. **Product > Archive.** The first archive takes several minutes (cargo builds the app for
    Apple silicon and Intel; watch the progress bar). Later ones are quicker.
