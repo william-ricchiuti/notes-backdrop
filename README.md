@@ -10,7 +10,7 @@ is a point, every link a line, and the picture updates as you write. Point it at
 folder and every file is a dot linked to its folder. It's a small native app that lives in
 the menu bar: no browser, no Node, no local server, no wallpaper host app.
 
-![The four launch looks: Default, Night Sky, Aurora Lite and Ink & Paper](docs/phase6/all-themes.png)
+![Four of the five looks: Default, Night Sky, Aurora Lite and Ink & Paper](docs/phase6/all-themes.png)
 
 **Status: 1.0 beta.** macOS 13 Ventura or later, Apple Silicon or Intel.
 
@@ -138,8 +138,10 @@ motion, how the folder is read (`sourceKind`: `auto`, `obsidian`, `notes`, `logs
 ## Privacy
 
 Everything stays on your Mac. Notes Backdrop reads the notes in the folder you choose to find
-links and tags (in any-folder mode it only looks at file names, sizes and dates), and never
-changes anything. No analytics, no crash reports, no account.
+links and tags (in any-folder mode it only looks at file names, sizes and dates). It does not
+modify your notes. The optional [Obsidian plugin](obsidian-plugin/README.md) writes one small
+file of its own, `state.json`, in its plugin folder (`.obsidian/plugins/notes-backdrop/`).
+No analytics, no crash reports, no account.
 
 The one network request: the DMG and Homebrew versions check for updates once a day, with
 [Sparkle](https://sparkle-project.org). That is one small HTTPS request for a short

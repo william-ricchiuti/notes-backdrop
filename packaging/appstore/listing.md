@@ -1,13 +1,57 @@
 # App Store listing draft
 
-Paste into App Store Connect > Notes Backdrop > macOS App > 1.0. Limits are Apple's; counts
-are for this text. Everything marked **TODO** needs William.
+Paste into App Store Connect > the existing record (Apple ID 6833131874) > macOS App > **1.1**.
+This is a metadata change plus a new build on the record that is live as "Constellate: Graph
+Wallpaper" 1.0. Limits are Apple's; counts are for this text. Everything marked **TODO** needs
+William.
+
+## Submission checklist (1.1 rename)
+
+Version **1.1** (`marketing-version`; must be higher than the live 1.0). Build number: the
+commit count, set by the build scripts. Nothing here has been submitted.
+
+**New build or metadata only?** It needs a new build. The name under the icon in Finder, the
+menu bar and Login Items, and the app icon itself, come from the binary, and the 1.0 binary
+says Constellate. Apple also expects the store name and the app's own name to match
+(guideline 2.3.8). The name can only change alongside an editable version anyway. The one
+thing that can change without a build or review is the promotional text.
+
+Only William can do the steps marked **[W]**: they need his Apple Developer account, his
+signing identity or his contact details.
+
+1. **[W] Push first.** `packaging/build-number.sh` refuses to build a commit that isn't on
+   `origin/main`, and these doc commits are local only. Push (or build from `origin/main`).
+2. **[W] Build and upload** 1.1: Xcode Archive > Validate > Distribute, or `build.sh` +
+   Transporter (`README.md` sections 4 and 5). Wait for "has completed processing".
+3. **[W] App Store Connect > the app > macOS App > + > version `1.1`.**
+4. **[W] App Information** (left sidebar), in this order:
+   1. Name: `Notes Backdrop`. Save. If it's refused as taken, `Notes Backdrop: Wallpaper`.
+   2. Subtitle: `Notes or any folder as a graph`
+   3. Categories: Productivity, then Utilities (unchanged; check only)
+   4. Privacy Policy URL:
+      `https://github.com/william-ricchiuti/notes-backdrop/blob/main/PRIVACY.md`
+5. **[W] The 1.1 version page**, top to bottom:
+   1. Screenshots: drag in `screenshots/1-night-sky.jpg` to `5-default.jpg`, in order
+      (replace the 1.0 set only if they differ)
+   2. Promotional Text: from "Promotional text" below
+   3. Description: from "Description" below
+   4. Keywords: from "Keywords" below
+   5. Support URL: `https://github.com/william-ricchiuti/notes-backdrop/issues`
+   6. Marketing URL: `https://github.com/william-ricchiuti/notes-backdrop`
+   7. What's New in This Version: from "What's New" below
+   8. Build: + > the 1.1 build from step 2
+   9. Copyright: `2026 William Ricchiuti`
+   10. App Review Information: sign-in not required; his name, phone and email; the notes
+       from "App Review information" below
+   11. Version Release: **Manually release this version**
+6. **[W] App Privacy**: still "Data Not Collected"; nothing to change unless Apple asks.
+7. **[W] Add for Review > Submit.** After approval, release it by hand.
 
 ## App information
 
 | Field | Value |
 |---|---|
-| Name (30) | **Notes Backdrop** (14). Availability on the store not checked yet; fallback **Notes Backdrop: Wallpaper** (25). The app is called Notes Backdrop on the Mac either way |
+| Name (30) | **Notes Backdrop** (14). Fallback **Notes Backdrop: Wallpaper** (25). The app is called Notes Backdrop on the Mac either way. See "Name availability" below |
 | Subtitle (30) | **Notes or any folder as a graph** (30). Fallback, notes only: "Your notes, as a living graph" (29) |
 | Bundle ID | `com.williamricchiuti.vaultwallpaper` (the existing record's; it can't change) |
 | SKU | `com.williamricchiuti.vaultwallpaper` (existing record, Apple ID 6833131874) |
@@ -17,12 +61,29 @@ are for this text. Everything marked **TODO** needs William.
 | Age rating | 4+ (every question answered None/No) |
 | Copyright | 2026 William Ricchiuti |
 | Support URL | `https://github.com/william-ricchiuti/notes-backdrop/issues` |
-| Marketing URL (optional) | `https://github.com/william-ricchiuti/notes-backdrop` |
+| Marketing URL (optional) | `https://github.com/william-ricchiuti/notes-backdrop`. This is what the store shows as the developer website (the "seller URL"); the live 1.0 still points at `https://github.com/william-ricchiuti/constellate` |
 | Privacy policy URL (required) | `https://github.com/william-ricchiuti/notes-backdrop/blob/main/PRIVACY.md` (the text below, in [`PRIVACY.md`](../../PRIVACY.md)) |
 
 Don't use "Obsidian" (or Logseq, Dendron, Foam, Zettlr, org-roam) in the name, subtitle or
 keywords: they're other people's trademarks (guideline 5.2.1; 2.3.7 for keywords). Saying the
 app works with their folders in the description is fine.
+
+### Name availability
+
+Checked 2026-12-20 with Apple's public search API (`itunes.apple.com/search`, Mac and iOS
+apps, US and UK storefronts) and `itunes.apple.com/lookup?id=6833131874`:
+
+- No live app is named "Notes Backdrop" or "Notes Backdrop: Wallpaper". The closest names are
+  "Backdrop" (Apps From Outer Space) and "BackdropInk" (Nyphex) on the Mac, and "Backdrops -
+  Wallpapers" on iOS. None is the same name.
+- The record itself is live as "Constellate: Graph Wallpaper" 1.0, seller URL
+  `https://github.com/william-ricchiuti/constellate`.
+
+Limits: the public API only sees apps that are on sale in the storefronts searched. A name
+reserved by another developer's unreleased record, or one live only in other countries, does
+not show. **Only App Store Connect can confirm it:** William types the name in App
+Information and saves; if it's taken, App Store Connect says so on save, and the fallback is
+**Notes Backdrop: Wallpaper**.
 
 ## Promotional text (170)
 
@@ -70,16 +131,16 @@ app works with their folders in the description is fine.
 > PRIVATE BY DESIGN
 > • Your notes never leave your Mac. The app has no account, no analytics and makes no
 >   network connections.
-> • It only reads the folder you choose, and never changes anything in it.
+> • It reads the folder you choose and does not modify your notes.
 >
 > FITS IN
 > • Lives in the menu bar, with no Dock icon.
 > • Every display, every Space, behind your icons; clicks go straight through to the
 >   desktop.
 > • Export the current picture as a PNG.
-> • Optional companion Obsidian plugin: highlight the note you have open and react the moment
->   you save.
 > • Start at Login, if you like.
+>
+> Constellate is now Notes Backdrop: same app, new name.
 >
 > Notes Backdrop is free and has no in-app purchases.
 >
@@ -87,28 +148,46 @@ app works with their folders in the description is fine.
 > the names of their respective projects. Notes Backdrop is an independent app and is not
 > affiliated with or endorsed by any of them.
 
-(About 2,700 characters.) **Check before submitting:** that the Obsidian plugin is released
-(else drop that bullet), and the trademark owner's name on obsidian.md.
+(About 2,600 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
+released yet (no download on GitHub Releases, not in Obsidian's community store; it has to be
+built from source). Once it ships, add back, after "Export the current picture as a PNG.":
+
+> • Optional companion Obsidian plugin: highlight the note you have open and react the moment
+>   you save. The plugin writes only its own small state file in its plugin folder.
+
+**Check before submitting:** the trademark owner's name on obsidian.md (the live 1.0 listing
+says Dynalist Inc.).
 
 ## Keywords (100)
 
 ```
-notes,graph,markdown,folder,files,desktop,knowledge,zettelkasten,links,second brain,backlinks,org
+wallpaper,graph,markdown,folder,files,desktop,knowledge,zettelkasten,links,second brain,backlinks
 ```
 
-(97 characters. Commas without spaces; don't repeat words from the name or category, so
-"wallpaper" is left out: it's in the name.)
+(97 characters, 11 keywords. Commas without spaces. Words from the name are already indexed,
+so "notes" and "backdrop" are left out. "wallpaper" is not in the name "Notes Backdrop", so it
+is in. To fit it, "notes" came out and so did "org", the weakest term: org-roam users are few
+and "org" on its own matches unrelated searches.)
 
 ## What's New
 
 Version 1.1, the first App Store update. 1.0 shipped as "Constellate: Graph Wallpaper" on
 2026-12-11 from commit b49cac7, which already had the other notes apps, any-folder mode,
-Choose Folder…, the sample graph and Show in Dock; so for App Store users 1.1 is the rename:
+Choose Folder…, the sample graph and Show in Dock; so for App Store users 1.1 is the rename
+and the new icon (commit c548a49):
 
-> Constellate is now Notes Backdrop. Same app, new name: your settings, folder and presets
-> carry over.
-> • The optional companion plugin for Obsidian now uses the folder "notes-backdrop". If you
->   installed it as "constellate", it keeps working.
+> Constellate is now Notes Backdrop. Same app, new name, and a new icon to match.
+> Your settings, chosen folder and presets carry over, so there is nothing to set up again.
+> Pictures you exported before stay in Pictures > Constellate; new ones go to
+> Pictures > Notes Backdrop.
+
+(Per `crates/app/src/migrate.rs`: the container's whole `Constellate` folder, bookmark
+included, is copied once; old exports are not moved. Start at Login is the same login item
+for the App Store build, since the bundle ID is unchanged.)
+
+The plugin folder change ("constellate" to "notes-backdrop") is left out while the plugin is
+unreleased. Once it ships, add: "If you use the companion Obsidian plugin, it now lives in
+the folder notes-backdrop. A copy installed as constellate keeps working."
 
 ## Screenshots
 

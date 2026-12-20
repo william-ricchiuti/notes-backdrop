@@ -125,8 +125,8 @@ sandbox container belongs to the bundle ID, which a record can't change).
    **My Mac** (or Any Mac).
 2. **Product > Archive.** The first archive takes several minutes (cargo builds the app for
    Apple silicon and Intel; watch the progress bar). Later ones are quicker.
-3. The **Organizer** window opens with the new archive selected. Its version is the
-   `Cargo.toml` version and its build number the commit count.
+3. The **Organizer** window opens with the new archive selected. Its version is
+   `packaging/appstore/marketing-version` (1.1) and its build number the commit count.
 
 ### 5. Validate, then upload
 
@@ -158,7 +158,7 @@ without them.
 
 ### 6. Fill in the listing and submit
 
-1. App Store Connect > Notes Backdrop > **macOS App** > **1.0 Prepare for Submission**.
+1. App Store Connect > the app > **macOS App** > **1.1 Prepare for Submission**.
 2. Paste from `listing.md`: promotional text, description, keywords, support URL, marketing
    URL. Drag the five `screenshots/*.jpg` into the screenshots box, in their numbered order.
 3. **Build** > **+** > pick the build you uploaded.
@@ -168,7 +168,7 @@ without them.
    policy URL `https://github.com/william-ricchiuti/notes-backdrop/blob/main/PRIVACY.md`.
 6. **App Privacy** > Get Started > "No, we do not collect data from this app" > **Publish**.
 7. **Pricing and Availability** > Free. **Age Rating** > None for everything (4+).
-8. Back on the 1.0 page: **Version Release** > **Manually release this version**. Then
+8. Back on the 1.1 page: **Version Release** > **Manually release this version**. Then
    **Add for Review** > **Submit**. Review usually takes a day or two; answers go in the
    App Review messages.
 

@@ -20,9 +20,9 @@ Notes Backdrop does not collect, store or share any personal data.
 - **Exported pictures** are saved where you can see them, in Pictures > Notes Backdrop.
 
 Apart from the update check, this applies to every version of the app: the Mac App Store
-version, the download from GitHub and the Homebrew version. The optional companion Obsidian plugin only writes a small
-file inside your vault that tells the app which note is open; it sends nothing anywhere
-either.
+version, the download from GitHub and the Homebrew version. The optional companion Obsidian plugin writes one small file
+of its own, `state.json`, in its plugin folder inside your vault, to tell the app which note
+is open. It does not modify your notes and sends nothing anywhere either.
 
 If this policy ever changes, the new version will be published here, with a new date, before
 the app changes.
