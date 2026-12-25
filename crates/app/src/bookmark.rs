@@ -60,10 +60,20 @@ impl Drop for Access {
     }
 }
 
+/// Why the bookmarked folder couldn't be opened.
+#[derive(Debug)]
+pub enum AccessError {
+    /// The bookmark leads nowhere now: the folder is gone or its drive isn't there.
+    NotFound(String),
+    /// No permission for this folder: no bookmark, one for another folder, or refused.
+    /// Picking the folder again fixes it.
+    NoAccess(String),
+}
+
 /// Resolves the bookmark in `file` and starts accessing it, if it still points at `want`.
 /// A stale bookmark (the folder was moved and back, or the volume renamed) is renewed.
-pub fn open(file: &Path, want: &Path) -> Result<Access, String> {
-    let bytes = std::fs::read(file).map_err(|e| format!("no bookmark ({}): {e}", file.display()))?;
+pub fn open(file: &Path, want: &Path) -> Result<Access, AccessError> {
+    let bytes = std::fs::read(file).map_err(|e| AccessError::NoAccess(format!("no bookmark ({}): {e}", file.display())))?;
     let data = NSData::with_bytes(&bytes);
     let mut stale = Bool::NO;
     let url = unsafe {
@@ -74,14 +84,14 @@ pub fn open(file: &Path, want: &Path) -> Result<Access, String> {
             &mut stale,
         )
     }
-    .map_err(|e| format!("bookmark doesn't resolve: {}", e.localizedDescription()))?;
-    let got = url.to_file_path().ok_or("bookmark isn't a file URL")?;
+    .map_err(|e| AccessError::NotFound(format!("bookmark doesn't resolve: {}", e.localizedDescription())))?;
+    let got = url.to_file_path().ok_or_else(|| AccessError::NoAccess("bookmark isn't a file URL".into()))?;
     if !same_dir(&got, want) {
-        return Err(format!("bookmark is for {}, not {}", got.display(), want.display()));
+        return Err(AccessError::NoAccess(format!("bookmark is for {}, not {}", got.display(), want.display())));
     }
     let started = unsafe { url.startAccessingSecurityScopedResource() };
     if !started && sandboxed() {
-        return Err(format!("macOS refused access to {}", got.display()));
+        return Err(AccessError::NoAccess(format!("macOS refused access to {}", got.display())));
     }
     let access = Access { url, started };
     if stale.as_bool()
@@ -114,13 +124,16 @@ mod tests {
         drop(access);
         let other = dir.join("Other");
         std::fs::create_dir_all(&other).unwrap();
-        assert!(open(&file, &other.canonicalize().unwrap()).is_err());
+        assert!(matches!(open(&file, &other.canonicalize().unwrap()), Err(AccessError::NoAccess(_))));
+        // The folder is gone (or its drive is): not a question of permission.
+        std::fs::remove_dir_all(&vault).unwrap();
+        assert!(matches!(open(&file, &vault), Err(AccessError::NotFound(_))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn missing_bookmark_is_an_error() {
-        assert!(open(Path::new("/nonexistent/vault.bookmark"), Path::new("/v")).is_err());
+        assert!(matches!(open(Path::new("/nonexistent/vault.bookmark"), Path::new("/v")), Err(AccessError::NoAccess(_))));
     }
 
     #[test]

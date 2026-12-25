@@ -116,9 +116,12 @@ fn copy_preferences() -> bool {
     }
 }
 
-/// Whether the old app is running right now.
-fn old_app_running() -> bool {
-    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(OLD_BUNDLE_ID)).count() > 0
+/// The app with the old bundle id that is running right now, if any: its name as macOS shows
+/// it, and its file name. Constellate, or the App Store's Notes Backdrop, which kept the id.
+fn old_app_running() -> Option<(Option<String>, Option<String>)> {
+    let app = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(OLD_BUNDLE_ID)).firstObject()?;
+    let file = app.bundleURL().and_then(|u| u.lastPathComponent()).map(|n| n.to_string());
+    Some((app.localizedName().map(|n| n.to_string()), file))
 }
 
 /// Runs the one-time migration for the default config location `new_dir`, then warns if the
@@ -170,14 +173,9 @@ pub fn run(new_dir: &Path) {
         Ok(_) => {}
         Err(e) => eprintln!("migrate: could not copy {}: {e}", old_dir.display()),
     }
-    if !same_app && old_app_running() {
-        crate::desktop::notice(
-            &format!("{OLD_NAME} is still running"),
-            &format!(
-                "Notes Backdrop replaces {OLD_NAME}. Quit {OLD_NAME} from its menu-bar icon, then move \
-                 {OLD_NAME}.app from Applications to the Bin, so the two don't both draw the wallpaper."
-            ),
-        );
+    if !same_app && let Some((name, file)) = old_app_running() {
+        let (title, text) = vw_core::rules::other_app_notice(name.as_deref(), file.as_deref());
+        crate::desktop::notice(&title, &text);
     }
 }
 

@@ -618,7 +618,15 @@ impl App {
         if bookmark::sandboxed() {
             match bookmark::open(&bookmark::file_for(&self.args.config), &path) {
                 Ok(access) => self.vault_access = Some(access),
-                Err(e) => {
+                Err(bookmark::AccessError::NotFound(e)) => {
+                    // An unplugged drive, or one not mounted yet at login: nothing to allow,
+                    // so no panel. It is looked for again like any missing folder.
+                    eprintln!("vault access: {e}");
+                    self.vault_access = None;
+                    self.vault_problem(&path, VaultProblem::NotFound);
+                    return;
+                }
+                Err(bookmark::AccessError::NoAccess(e)) => {
                     eprintln!("vault access: {e}");
                     self.vault_access = None;
                     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -1272,7 +1280,7 @@ impl App {
                 if let Some(s) = &self.settings {
                     s.focus();
                 } else {
-                    if !self.args.config.exists() && config::save(&self.args.config, &self.cfg).is_err() {
+                    if !self.config_file_exists() {
                         return;
                     }
                     match SettingsWindow::open(event_loop, self.args.config.clone()) {
@@ -1281,29 +1289,39 @@ impl App {
                             self.send_tags();
                             self.send_folder();
                         }
-                        Err(e) => eprintln!("settings window: {e}"),
+                        Err(e) => {
+                            desktop::notice("Couldn't open Settings", &format!("The error was: {e}."));
+                            return;
+                        }
                     }
                 }
                 // A menu-bar app isn't frontmost: bring the window forward.
                 desktop::activate();
             }
             Action::OpenConfigFile => {
-                if !self.args.config.exists() && config::save(&self.args.config, &self.cfg).is_err() {
+                if !self.config_file_exists() {
                     return;
                 }
                 desktop::open(&self.args.config);
             }
             Action::ExportPng => match self.export_png() {
                 Ok(path) => desktop::reveal(&path),
-                Err(e) => eprintln!("export failed: {e}"),
+                Err(e) => desktop::notice("Couldn't export the picture", &e),
             },
             Action::ToggleLogin => {
                 let want = !desktop::login::enabled();
-                if let Err(e) = desktop::login::set(want) {
-                    eprintln!("start at login: {e}");
-                    if let Some(m) = &self.menu {
-                        m.set_status("Start at Login needs the installed app");
-                    }
+                let result = desktop::login::set(want);
+                if want && desktop::login::needs_approval() {
+                    desktop::notice(
+                        "Start at Login is switched off in System Settings",
+                        "Turn on Notes Backdrop under Login Items, in the window that opens next.",
+                    );
+                    desktop::login::open_system_settings();
+                } else if let Err(e) = result {
+                    desktop::notice(
+                        "Couldn't change Start at Login",
+                        &format!("It works for the installed app, in your Applications folder. The error was: {e}"),
+                    );
                 }
                 if let Some(m) = &self.menu {
                     m.set_login(desktop::login::enabled());
@@ -1318,6 +1336,17 @@ impl App {
             }
             Action::Quit => event_loop.exit(),
         }
+    }
+
+    /// Makes sure there is a config file to edit; says so when it can't be written.
+    fn config_file_exists(&self) -> bool {
+        if !self.args.config.exists()
+            && let Err(e) = config::save(&self.args.config, &self.cfg)
+        {
+            desktop::notice("Couldn't save your settings", &format!("{} can't be written. The error was: {e}.", self.args.config.display()));
+            return false;
+        }
+        true
     }
 
     /// The folder picker. A picked folder becomes the vault: saved in the config (the
@@ -1527,7 +1556,7 @@ impl App {
     /// Renders the first screen's current picture to a PNG in ~/Pictures/Notes Backdrop.
     fn export_png(&self) -> Result<PathBuf, String> {
         let (Some(gpu), Some(screen), Some(sh)) = (&self.gpu, self.screens.first(), &self.shown) else {
-            return Err("nothing to export yet".into());
+            return Err("There is no picture yet. Try again once your notes are on the desktop.".into());
         };
         let scale = screen.scale();
         let size = [screen.config.width, screen.config.height];
@@ -1540,11 +1569,12 @@ impl App {
         // real ~/Pictures (allowed by the pictures entitlement); resolve it so Finder
         // shows the real folder.
         let dir = home.join("Pictures").join(config::APP_DIR);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let failed = |e: String| format!("It couldn't be saved in Pictures/{}. The error was: {e}.", config::APP_DIR);
+        std::fs::create_dir_all(&dir).map_err(|e| failed(e.to_string()))?;
         let dir = dir.canonicalize().unwrap_or(dir);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let path = dir.join(format!("notes-backdrop-{stamp}.png"));
-        write_png(&path, size, scale, &rgba).map_err(|e| e.to_string())?;
+        write_png(&path, size, scale, &rgba).map_err(|e| failed(e.to_string()))?;
         Ok(path)
     }
 }

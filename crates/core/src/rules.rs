@@ -102,7 +102,7 @@ pub fn misplaced(window: [f64; 4], display: [f64; 4]) -> bool {
 pub fn other_app_notice(name: Option<&str>, file: Option<&str>) -> (String, String) {
     const OLD: &str = "Constellate";
     let name = name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or(OLD);
-    if name == "Notes Backdrop" {
+    if name.starts_with("Notes Backdrop") {
         return (
             "Notes Backdrop is open twice".into(),
             "The App Store version is running too, and both draw the wallpaper. Keep one: quit the other from its \
