@@ -32,6 +32,7 @@ pub use parse::{extract_tags, extract_wikilinks, note_excerpt};
 pub use sample::sample_graph;
 pub use scan::{Entry, has_hidden_segment, is_ignored, is_markdown, parse_entry};
 pub use watch::{ArmedWatch, VaultEvent, VaultWatcher, arm, watch};
+pub(crate) use scan::read_up_to;
 use scan::relative;
 
 #[derive(Debug, Clone)]
@@ -155,7 +156,11 @@ impl Vault {
         let mut graph = match self.opts.kind {
             SourceKind::Obsidian | SourceKind::Auto => materialize(self.entries.values(), &self.root, &self.opts.graph),
             SourceKind::Folder => folder::materialize(self.entries.values(), &self.root, self.opts.size_by_file),
-            kind => formats::materialize(kind, self.entries.values(), &self.root, &self.opts.graph),
+            kind => {
+                let ignore = scan::IgnoreList::new(&self.root, &self.opts.ignore_paths);
+                let hidden = |path: &Path| ignore.hides(&self.root, path);
+                formats::materialize(kind, self.entries.values(), &self.root, &self.opts.graph, hidden)
+            }
         };
         if self.opts.size_by_file && self.opts.kind != SourceKind::Folder {
             apply_size_weights(&mut graph, self.entries.values());
@@ -212,8 +217,10 @@ impl Vault {
         // macOS reports a moved folder by its new name only, so a folder event means
         // some notes we hold may be gone without their own event.
         let mut folder_event = false;
+        let mut symlinks: HashMap<&Path, bool> = HashMap::new();
         for path in paths {
-            if path.strip_prefix(&self.root).is_err() {
+            // A symlinked folder isn't entered by the walk, nor through an event inside it.
+            if path.strip_prefix(&self.root).is_err() || behind_symlink(&self.root, path, &mut symlinks) {
                 continue;
             }
             match std::fs::symlink_metadata(path) {
@@ -393,6 +400,14 @@ impl Vault {
             Some(std::fs::read_dir(dir).ok()?.flatten().map(|e| e.file_name()).collect())
         })
     }
+}
+
+/// Whether a folder on the way down from `root` to `path` is a symlink. `seen` keeps the
+/// answers for the next path.
+fn behind_symlink<'a>(root: &Path, path: &'a Path, seen: &mut HashMap<&'a Path, bool>) -> bool {
+    path.ancestors().skip(1).take_while(|dir| *dir != root).any(|dir| {
+        *seen.entry(dir).or_insert_with(|| std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_symlink()))
+    })
 }
 
 /// Those of `paths` with a name on the way down from `root` that its folder doesn't

@@ -12,7 +12,6 @@ mod org;
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -22,7 +21,7 @@ use super::graph::{Graph, GraphOptions, Link, Node, TagNames};
 use super::kind::{SourceKind, note_stem};
 use super::names::{NameIndex, strip_dots};
 use super::parse::{extract_tags, extract_wikilinks, is_drawing};
-use super::scan::{Entry, decode, fold};
+use super::scan::{Entry, decode, fold, read_note_bytes};
 
 /// Notes over this size are read only up to it.
 pub const MAX_NOTE_BYTES: u64 = 4 * 1024 * 1024;
@@ -52,20 +51,7 @@ pub struct NoteExtra {
 
 /// Reads up to [`MAX_NOTE_BYTES`] of a note. `None` when it vanished or can't be read.
 pub(crate) fn read_note(path: &Path) -> Option<(fs::Metadata, String)> {
-    let meta = fs::metadata(path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(meta.len().min(MAX_NOTE_BYTES) as usize);
-    match fs::File::open(path).and_then(|f| f.take(MAX_NOTE_BYTES).read_to_end(&mut bytes)) {
-        Ok(_) => {}
-        Err(e) => {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("note: skipped {} ({e})", path.display());
-            }
-            return None;
-        }
-    }
+    let (meta, bytes) = read_note_bytes(path, MAX_NOTE_BYTES)?;
     Some((meta, decode(&bytes).into_owned()))
 }
 
@@ -326,7 +312,15 @@ fn assign_ids(candidates: Vec<Vec<String>>) -> Vec<String> {
 }
 
 /// Builds the graph for notes of `kind`. Notes come first, in path order, then ghosts.
-pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a Entry>, root: &Path, opts: &GraphOptions) -> Graph {
+/// `hidden` tells whether `ignorePaths` leaves out a path: a link there makes no ghost, which
+/// would carry only the last part of the path.
+pub fn materialize<'a>(
+    kind: SourceKind,
+    entries: impl IntoIterator<Item = &'a Entry>,
+    root: &Path,
+    opts: &GraphOptions,
+    hidden: impl Fn(&Path) -> bool,
+) -> Graph {
     let mut raw: Vec<&Entry> = entries.into_iter().collect();
     raw.sort_unstable_by(|a, b| a.path.as_os_str().cmp(b.path.as_os_str()));
     let empty = NoteExtra::default();
@@ -479,6 +473,7 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
                 for p in &x.path_links {
                     match index.names.path.get(&fold(p)) {
                         Some(&t) => b.link(s, t),
+                        None if hidden(&root.join(p)) => {}
                         None => {
                             if let Some(g) = b.ghost(file_part(p)) {
                                 b.link(s, g);
@@ -522,7 +517,7 @@ mod tests {
 
     fn graph(kind: SourceKind, root: &Path, rels: &[&str], ghosts: bool) -> Graph {
         let entries: Vec<Entry> = rels.iter().filter_map(|r| parse(kind, root, &root.join(r))).collect();
-        materialize(kind, &entries, root, &GraphOptions { show_unresolved_links: ghosts })
+        materialize(kind, &entries, root, &GraphOptions { show_unresolved_links: ghosts }, |_| false)
     }
 
     fn links(g: &Graph) -> Vec<(String, String)> {

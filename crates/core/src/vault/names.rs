@@ -126,7 +126,7 @@ impl<'a> NameIndex<'a> {
 }
 
 /// `target` seen from the folder `dir`. `None` when it leaves the root.
-fn join(dir: &str, target: &str) -> Option<String> {
+pub(super) fn join(dir: &str, target: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
     for seg in target.split('/') {
         match seg {

@@ -21,7 +21,7 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Deserialize;
 
 use crate::debounce::{self, Handle};
-use crate::vault::{Graph, obsidian_vault};
+use crate::vault::{Graph, obsidian_vault, read_up_to};
 
 /// The plugin's folder, relative to the vault root.
 pub const PLUGIN_DIR: &str = ".obsidian/plugins/notes-backdrop";
@@ -146,8 +146,14 @@ pub fn read(root: &Path) -> Option<PresenceState> {
     STATE_PATHS.iter().filter_map(|rel| read_one(root, rel)).filter(|s| s.updated <= latest).max_by(|a, b| a.updated.total_cmp(&b.updated))
 }
 
+/// The state file's bytes. It is a few hundred bytes long; one cut off at the limit is
+/// invalid, and so ignored.
+fn read_state(root: &Path, rel: &str) -> Option<Vec<u8>> {
+    read_up_to(&root.join(rel), 1024 * 1024).ok().map(|(_, bytes)| bytes)
+}
+
 fn read_one(root: &Path, rel: &str) -> Option<PresenceState> {
-    let text = std::fs::read_to_string(root.join(rel)).ok()?;
+    let text = String::from_utf8(read_state(root, rel)?).ok()?;
     match PresenceState::parse(&text) {
         Ok(s) if is_foreign(&s, root.join(rel).parent()?) => None,
         Ok(s) => Some(s),
@@ -218,7 +224,7 @@ pub fn watch(root: &Path, on_state: impl Fn(Option<PresenceState>) + Send + 'sta
 
     let work = move || {
         let current = |root: &Path| read(root).map(|s| s.seen_from(&inside));
-        let snapshot = || STATE_PATHS.iter().map(|rel| std::fs::read(root.join(rel)).ok()).collect::<Vec<_>>();
+        let snapshot = || STATE_PATHS.iter().map(|rel| read_state(&root, rel)).collect::<Vec<_>>();
         let mut last = snapshot();
         on_state(current(&root));
         while batches.next().is_some() {

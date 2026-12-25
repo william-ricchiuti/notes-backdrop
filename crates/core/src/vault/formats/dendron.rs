@@ -8,7 +8,9 @@ use std::time::SystemTime;
 use regex::Regex;
 use rustc_hash::FxHashMap as HashMap;
 
+use super::MAX_NOTE_BYTES;
 use super::markdown::unquote;
+use crate::vault::scan::{decode, read_up_to};
 
 /// One vault of a workspace: its folder (root-relative, "/"-separated, "" for the root)
 /// and its name for `dendron://name/…` links.
@@ -89,7 +91,7 @@ pub fn vaults(root: &Path) -> Vec<VaultDir> {
     {
         return v;
     }
-    let mut v = std::fs::read_to_string(&yml).map(|s| parse_config(&s)).unwrap_or_default();
+    let mut v = read_up_to(&yml, MAX_NOTE_BYTES).map(|(_, b)| parse_config(&decode(&b))).unwrap_or_default();
     if v.is_empty() {
         v.push(VaultDir { fs_path: String::new(), name: String::new() });
     }

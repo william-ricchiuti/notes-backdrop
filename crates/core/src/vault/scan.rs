@@ -8,6 +8,7 @@
 
 use std::borrow::Cow;
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -175,21 +176,35 @@ pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes))
 }
 
-/// Reads and parses one note. `None` when it vanished or can't be read.
-pub fn parse_entry(path: &Path) -> Option<Entry> {
-    let meta = fs::metadata(path).ok()?;
+/// Notes in an Obsidian vault are read only up to this size: far more than any note, but a
+/// runaway file named .md must not fill the memory.
+const MAX_OBSIDIAN_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Up to `max` bytes of a file. An error for anything else: reading a pipe never ends.
+pub(crate) fn read_up_to(path: &Path, max: u64) -> io::Result<(fs::Metadata, Vec<u8>)> {
+    let meta = fs::metadata(path)?;
     if !meta.is_file() {
-        return None;
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"));
     }
-    let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) => {
-            if e.kind() != std::io::ErrorKind::NotFound {
+    let mut bytes = Vec::with_capacity(meta.len().min(max) as usize);
+    fs::File::open(path)?.take(max).read_to_end(&mut bytes)?;
+    Ok((meta, bytes))
+}
+
+/// [`read_up_to`] for a note, saying why one is left out.
+pub(crate) fn read_note_bytes(path: &Path, max: u64) -> Option<(fs::Metadata, Vec<u8>)> {
+    read_up_to(path, max)
+        .inspect_err(|e| {
+            if e.kind() != io::ErrorKind::NotFound {
                 eprintln!("note: skipped {} ({e})", path.display());
             }
-            return None;
-        }
-    };
+        })
+        .ok()
+}
+
+/// Reads and parses one note. `None` when it vanished or can't be read.
+pub fn parse_entry(path: &Path) -> Option<Entry> {
+    let (meta, bytes) = read_note_bytes(path, MAX_OBSIDIAN_BYTES)?;
     let content = decode(&bytes);
     let content = blank_code(&content);
     let name = path.file_name()?.to_str()?;

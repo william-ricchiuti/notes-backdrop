@@ -11,6 +11,7 @@ use super::formats::page_names;
 use super::graph::Graph;
 use super::guard::Guard;
 use super::kind::{SourceKind, note_stem};
+use super::names::{join, strip_dots};
 use super::scan::{IgnoreList, fold, relative};
 
 /// Every name a link can reach the file `key` (a folded path below the root) by: each
@@ -66,9 +67,10 @@ impl HiddenNames {
                 if !skip && let Ok(read) = fs::read_dir(&path) {
                     stack.extend(read.flatten().map(|e| e.path()));
                 }
-            } else if meta.is_file()
+            } else if (meta.is_file() || meta.is_symlink())
                 && let Some(rel) = relative(root, &path)
             {
+                // A symlink isn't followed, but its name is one a link can use.
                 let key = fold(&rel);
                 if self.files.insert(key.clone(), path).is_none() {
                     for name in names_of(&key, kind) {
@@ -124,11 +126,15 @@ impl HiddenNames {
     pub fn changed(&mut self) -> bool {
         !std::mem::take(&mut self.touched).is_empty()
     }
+
     /// Whether an unresolved link called `target` names a hidden note.
     fn hides(&self, root: &Path, target: &str, ignore: &IgnoreList) -> bool {
-        let target = target.trim_start_matches(['.', '/']);
-        // A path into an ignored folder names something hidden even when no note is there.
-        self.names.contains_key(&fold(target)) || (target.contains('/') && ignore.hides(root, &root.join(target)))
+        let target = strip_dots(target);
+        // "Work/../Private/x" is "Private/x".
+        let target = join("", target).unwrap_or_else(|| target.to_string());
+        // A path into an ignored folder, or a name on the list, is hidden even when no note
+        // is there (yet).
+        self.names.contains_key(&fold(&target)) || (!target.is_empty() && ignore.hides(root, &root.join(&target)))
     }
 
     /// Takes the unresolved links that name a hidden note out of `graph`.
