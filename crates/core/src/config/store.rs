@@ -242,7 +242,7 @@ fn copy_aside(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
 }
 
 /// For writing a file only this user can read: settings hold folder and tag names.
-fn private() -> fs::OpenOptions {
+pub(crate) fn private() -> fs::OpenOptions {
     let mut o = fs::OpenOptions::new();
     o.write(true);
     #[cfg(unix)]

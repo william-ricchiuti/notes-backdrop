@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph, LayoutKind, LayoutOptions, Simulation, place, settle};
+use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph, LayoutKind, LayoutOptions, PositionCache, Simulation, place, settle};
 use vw_core::vault::{Graph, Link, Node, Vault, VaultOptions};
 
 /// A vault of `n` notes in a few tagged clusters with cross links.
@@ -490,4 +490,65 @@ fn a_stopped_engine_saves_nothing_more() {
         std::thread::sleep(Duration::from_millis(3));
         assert!(!cache.exists(), "the stopped engine saved again");
     }
+}
+
+/// Note names in the saved positions: gone with the note, before the layout has settled, and
+/// readable by this user only.
+#[test]
+fn saved_positions_forget_and_stay_private() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("layout.json");
+    let tmp = path.with_extension("tmp");
+    let node = |id: &str| Node { id: id.into(), ..Node::default() };
+    let all: Vec<Node> = (0..300).map(|i| node(&format!("note {i}"))).chain([node("Hidden one")]).collect();
+    let graph = |nodes: &[Node]| Graph { nodes: nodes.to_vec(), ..Graph::default() };
+    let spawn = || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let engine = LayoutEngine::spawn(LayoutOptions::default(), Some(path.clone()), Duration::ZERO, move |f| {
+            let _ = tx.send(f);
+        });
+        (engine.unwrap(), rx)
+    };
+    let text = || std::fs::read_to_string(&path).unwrap_or_default();
+    let mode = |p: &std::path::Path| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    };
+
+    // An older version's files, readable by everyone, and one a crash left.
+    std::fs::write(&path, "{}").unwrap();
+    std::fs::write(&tmp, "Hidden one").unwrap();
+    let (engine, rx) = spawn();
+    assert!(engine.set_graph(graph(&all)));
+    while !rx.recv_timeout(Duration::from_secs(60)).unwrap().settled {}
+    assert!(text().contains("Hidden one") && !tmp.exists());
+    assert_eq!(mode(&path), 0o600);
+
+    // Hidden while the app runs.
+    assert!(engine.set_graph(graph(&all[..300])));
+    let f = rx.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert_eq!(f.ids.len(), 300);
+    assert!(!text().contains("Hidden one") && text().contains("note 299"));
+    engine.stop();
+
+    // Hidden while the app wasn't running, or the last run crashed first.
+    let (engine, rx) = spawn();
+    assert!(engine.set_graph(graph(&all[..200])));
+    rx.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert!(!text().contains("note 299") && text().contains("note 199"));
+    engine.stop();
+
+    // A file this version can't use is not left lying around.
+    std::fs::write(&path, r#"{"version":1,"positions":{"Hidden one":[0,0]}}"#).unwrap();
+    std::fs::write(&tmp, "Hidden one").unwrap();
+    let (engine, rx) = spawn();
+    assert!(engine.set_graph(graph(&all[..200])));
+    rx.recv_timeout(Duration::from_secs(60)).unwrap();
+    assert!(!text().contains("Hidden one") && !tmp.exists());
+
+    // Stopping waits for a save that is under way: nothing comes back after it.
+    engine.stop();
+    PositionCache::remove(&path).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!path.exists());
 }

@@ -6,7 +6,7 @@
 //! validated on input but never kept. `parity/config-js.js` checks this against
 //! `parser.js` itself.
 
-mod store;
+pub(crate) mod store;
 mod validate;
 mod watch;
 

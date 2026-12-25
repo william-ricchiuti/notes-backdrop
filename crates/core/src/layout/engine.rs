@@ -71,10 +71,11 @@ impl LayoutEngine {
         let _ = self.tx.send(Cmd::Options(opts));
     }
 
-    /// Ends the layout thread and waits for it (a batch of ticks at most, or one graph's
-    /// start), so it can't save its positions any more. Dropping the engine doesn't wait.
+    /// Ends the layout thread and waits for it, so that it saves nothing after this. Takes
+    /// as long as the batch of ticks it is in.
     pub fn stop(self) {
         drop(self.tx);
+        // An error is a panic there: it has ended just the same.
         let _ = self.thread.join();
     }
 }
@@ -183,6 +184,8 @@ impl Worker {
         self.opts.now_ms = self.today();
         let fingerprints = graph.fingerprints(&self.opts);
         let mut previous = self.current();
+        let present: HashSet<&str> = graph.id.iter().map(String::as_str).collect();
+        self.forget_gone(&present);
         let cache = if previous.is_empty() {
             let on_disk = || self.cache_path.as_deref().and_then(PositionCache::load);
             self.cache.take().or_else(on_disk).filter(|c| self.cache_matches(c))
@@ -210,7 +213,6 @@ impl Worker {
             .map(|(id, fp)| !previous.contains_key(id) || previous_prints.get(id.as_str()) != Some(fp))
             .collect();
         let n_changed = changed.iter().filter(|c| **c).count();
-        let present: HashSet<&str> = graph.id.iter().map(String::as_str).collect();
         let same = n_changed == 0 && previous.keys().all(|id| present.contains(id.as_str()));
 
         if !(same && cache.is_none() && self.sim.is_some() && graph.id == self.graph.id && graph.links == self.graph.links) {
@@ -268,6 +270,19 @@ impl Worker {
         self.graph = graph;
         self.fingerprints = fingerprints;
         self.publish(!self.running);
+    }
+
+    /// Takes notes that are gone (or were just hidden) out of the saved positions.
+    fn forget_gone(&self, present: &HashSet<&str>) {
+        let Some(path) = &self.cache_path else { return };
+        let gone = match &self.cache {
+            // The first graph: the file is what an earlier run left.
+            Some(c) => c.positions.keys().chain(c.fingerprints.keys()).any(|id| !present.contains(id.as_str())),
+            None => self.generation <= 1 || self.graph.id.iter().any(|id| !present.contains(id.as_str())),
+        };
+        if gone && let Err(e) = PositionCache::keep_only(path, present) {
+            eprintln!("layout cache: could not update {} ({e})", path.display());
+        }
     }
 
     fn cache_matches(&self, c: &PositionCache) -> bool {
