@@ -169,7 +169,9 @@ pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &Look
     };
     let background = rgb(background_hex).unwrap_or([10, 10, 15]);
     let accent = ensure_contrast(rgb(accent_hex).unwrap_or([124, 92, 255]), background, 1.8);
-    let palette = palette_colors(cfg.palette);
+    // Palette colours get a floor too: some are nearly the background's own colour
+    // (Viridis starts at dark purple). Colours picked per tag are left as chosen.
+    let palette = palette_colors(cfg.palette).map(|p| p.map(|c| ensure_contrast(c, background, 2.0)));
 
     // Importance: degree over the best-connected note's degree (at least 1).
     let max_deg = layout.degree.iter().copied().max().unwrap_or(0).max(1);
@@ -602,7 +604,8 @@ mod tests {
         assert_eq!(rgb3(l.node_color[6]), hex(ACCENT));
         assert_eq!(rgb3(l.node_color[7]), hex(ACCENT));
         let cfg = Config { palette: Palette::Viridis, ..Config::default() };
-        assert_eq!(rgb3(look(&cfg).node_color[0]), hex(VIRIDIS[0]));
+        // Viridis' first colour is too dark for the background, so it is lifted.
+        assert_ne!(rgb3(look(&cfg).node_color[0]), hex(VIRIDIS[0]));
     }
 
     #[test]
@@ -732,6 +735,20 @@ mod tests {
         assert_ne!(c, hex("#111111"));
         let c = [(c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8];
         assert!(contrast_ratio(c, [10, 10, 15]) >= 1.8);
+    }
+
+    #[test]
+    fn every_palette_shows_on_dark_and_light() {
+        use Palette::*;
+        for palette in [Aurora, Riso, Metro, Pastel, Earth, Neon, Viridis, Mono] {
+            for background in ["#0a0a0f", "#efe4c9"] {
+                let cfg = Config { palette, background: background.into(), ..Config::default() };
+                for i in [0, 4] {
+                    let c = rgb3(look(&cfg).node_color[i]).map(|v| (v * 255.0).round() as u8);
+                    assert!(contrast_ratio(c, rgb(background).unwrap()) >= 1.95, "{palette:?} on {background}: {c:?}");
+                }
+            }
+        }
     }
 
     #[test]
