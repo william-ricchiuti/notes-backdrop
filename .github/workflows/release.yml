@@ -328,7 +328,14 @@ jobs:
               --target "$GITHUB_SHA" --title "Sparkle update feed" \
               --notes "appcast.xml for Notes Backdrop's automatic updates. Not a release; don't delete it."
           fi
-          gh release upload "$SPARKLE_APPCAST_TAG" "$FEED" --repo "$REPO" --clobber
+          # --clobber deletes the old feed before it uploads the new one, so a failed upload
+          # would leave every copy of the app without a feed: try a few times.
+          for try in 1 2 3 4 5; do
+            if gh release upload "$SPARKLE_APPCAST_TAG" "$FEED" --repo "$REPO" --clobber; then exit 0; fi
+            sleep $((try * 10))
+          done
+          echo "::error::the feed may be missing now; upload appcast.xml to the $SPARKLE_APPCAST_TAG release by hand"
+          exit 1
 
       - name: Open a cask bump PR in the tap
         env:

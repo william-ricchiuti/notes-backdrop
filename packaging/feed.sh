@@ -10,9 +10,10 @@ vw_feed_highest_build() {
   echo "${n:-0}"
 }
 
-# The version tags a feed's downloads point to, one per line, without the "v".
+# The version tags a feed's downloads point to, one per line, without the "v". Only download
+# addresses: the release notes in the feed may link to other versions.
 vw_feed_versions() {
-  grep -oE 'releases/download/v[^/"]+' "$1" | sed 's|.*/v||' || true
+  grep -oE ' url="[^"]*/releases/download/v[^/"]+' "$1" | sed 's|.*/v||' || true
 }
 
 # True if the feed offers this version.

@@ -28,4 +28,10 @@ run "a code commit doesn't" 1 "ci.yml has no run for ${HEAD_SHA:0:8}" $G
 (sleep 2; ci_green "$HEAD_SHA") &
 VW_CI_POLL_SECONDS=1 run "--wait waits for a run to appear" 0 "ci.yml passed" $G --wait 1
 wait
+export STUB_RUNS_FAIL="$T/github-down"
+: >"$STUB_RUNS_FAIL"
+run "GitHub not answering isn't a pass" 1 "couldn't list the runs" $G
+(sleep 2; rm "$STUB_RUNS_FAIL") &
+VW_CI_POLL_SECONDS=1 run "--wait carries on after a failed request" 0 "ci.yml passed" $G --wait 1
+wait
 finish_tests

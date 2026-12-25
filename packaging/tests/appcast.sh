@@ -44,4 +44,12 @@ check "an empty feed is 0" test "$(vw_feed_highest_build "$FEED")" = 0
 feed 138:1.0.0-beta.2
 check "a version is found by its whole name" vw_feed_has_version "$FEED" 1.0.0-beta.2
 check "and not by its start" test "$(vw_feed_has_version "$FEED" 1.0.0 && echo yes)" = ""
+cat >"$FEED" <<'XML'
+<rss><channel><item>
+<description sparkle:format="markdown"><![CDATA[Get [1.0.0](https://github.com/o/r/releases/download/v1.0.0/x.dmg)]]></description>
+<enclosure url="https://github.com/o/r/releases/download/v1.1.0-beta.1/x.dmg" sparkle:edSignature="s"/>
+</item></channel></rss>
+XML
+check "a link in the release notes isn't an offered version" test "$(vw_feed_versions "$FEED")" = 1.1.0-beta.1
+check "and doesn't make a feed of betas a stable one" test "$(vw_feed_has_stable "$FEED" && echo yes)" = ""
 finish_tests

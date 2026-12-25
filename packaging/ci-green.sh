@@ -37,12 +37,13 @@ same_code() {
     ':(exclude,glob)*.md' ':(exclude,glob)packaging/**/*.md' ':(exclude)docs' ':(exclude)obsidian-plugin'
 }
 
-# Prints the verdict for one workflow; returns 0 passed, 1 failed or unknown, 2 still running.
+# Prints the verdict for one workflow; returns 0 passed, 1 failed, 2 still running, 3 no run
+# found or GitHub not reachable.
 verdict() {
   local wf="$1" c run
   for c in $(git rev-list --first-parent -n 30 "$COMMIT"); do
     if [[ "$c" != "$COMMIT" ]] && ! { [[ "$wf" == ci.yml ]] && same_code "$c"; }; then break; fi
-    run="$(newest_run "$wf" "$c")" || { echo "$wf: gh couldn't list the runs"; return 1; }
+    run="$(newest_run "$wf" "$c")" || { echo "$wf: gh couldn't list the runs"; return 3; }
     [[ -n "$run" ]] || continue
     case "$run" in
       "completed success "*) echo "$wf passed on ${c:0:8}"; return 0 ;;
@@ -59,7 +60,8 @@ for wf in ci.yml checks.yml; do
   while :; do
     rc=0
     text="$(verdict "$wf")" || rc=$?
-    # A run that is going, or not listed yet just after a push, is worth waiting for.
+    # A run that is going, or not listed yet just after a push, is worth waiting for. So is
+    # GitHub after a failed request.
     if ((rc < 2 || SECONDS >= DEADLINE)); then break; fi
     sleep "${VW_CI_POLL_SECONDS:-30}"
   done

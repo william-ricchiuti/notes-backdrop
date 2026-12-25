@@ -131,6 +131,7 @@ case "$1 $2" in
   "repo view" | "release view") echo '{}' ;;
   "release download") cp "$STUB_FEED" "${@: -1}" ;;
   "run list")
+    [ ! -e "${STUB_RUNS_FAIL:-/nonexistent}" ] || exit 1
     while [ $# -gt 0 ]; do
       case "$1" in --workflow) W="$2" ;; --commit) C="$2" ;; esac
       shift
