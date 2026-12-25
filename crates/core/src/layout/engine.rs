@@ -41,6 +41,9 @@ const COLD_ALPHA: f64 = 1.0;
 const WARM_ALPHA: f64 = 0.25;
 const OPTIONS_ALPHA: f64 = 0.8;
 const MAX_TICKS: u64 = 600;
+/// A changed note with more links than this moves without taking its neighbours along:
+/// one new file in a big folder shouldn't lay out the whole folder again.
+const HUB_LINKS: usize = 32;
 
 impl LayoutEngine {
     /// Starts the layout thread. `publish_every` limits how often moving frames are
@@ -205,7 +208,7 @@ impl Worker {
                 // the wallpaper doesn't shift on every save. A big change relaxes everything.
                 let mut moves = changed.clone();
                 for (i, ns) in graph.neighbours().iter().enumerate() {
-                    if changed[i] {
+                    if changed[i] && ns.len() <= HUB_LINKS {
                         for &j in ns {
                             moves[j as usize] = true;
                         }

@@ -217,6 +217,36 @@ fn back_to_back_edits_settle_around_the_edits() {
 }
 
 #[test]
+fn a_new_file_in_a_big_folder_leaves_the_others_alone() {
+    let mut g = Graph::default();
+    g.nodes.push(Node { id: "hub".into(), ..Default::default() });
+    for i in 0..2000 {
+        add_linked(&mut g, &format!("f{i}"), "hub");
+    }
+    let (engine, rx) = spawn(opts(), None, 50);
+    engine.set_graph(g.clone());
+    let (before, ..) = settled_frame(&rx);
+    add_linked(&mut g, "new", "hub");
+    engine.set_graph(g.clone());
+    let (added, ..) = settled_frame(&rx);
+    // Only the folder itself may shift a little.
+    let moved = moves(&before, &added);
+    assert_eq!(moved[moved.len() - 2], 0.0, "files already there moved");
+    assert!(moved[moved.len() - 1] < 20.0, "the folder moved {} px", moved[moved.len() - 1]);
+    let at = by_id(&added);
+    let from_hub = |p: [f32; 2]| (p[0] - at["hub"][0]).hypot(p[1] - at["hub"][1]);
+    let widest = before.positions.iter().map(|p| from_hub(*p)).fold(0.0, f32::max);
+    assert!(from_hub(at["new"]) < widest + 20.0, "the new file landed outside its folder's cloud");
+
+    // Removing one is as quiet.
+    g.nodes.retain(|n| n.id != "f10");
+    g.links.retain(|l| l.target != "f10");
+    engine.set_graph(g);
+    let moved = moves(&added, &settled_frame(&rx).0);
+    assert_eq!(moved[moved.len() - 2], 0.0, "removing a file moved the others");
+}
+
+#[test]
 fn a_broken_saved_position_does_not_spread() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("layout.json");
