@@ -165,7 +165,7 @@ fn notes() {
                 "[[Zz Diary]] [x](Private/Zz%20Diary.md) [x](./Private/Zz%20Gone.md) [x](Private/Zz-org.org) [[Private/Zz-org]] [o](other.md)",
             ),
             ("other.md", "[[daily]]"),
-            ("work/plan.org", "[[file:../Private/Zz-org.org][x]] [[file:../Private/Zz-gone.org]] [[id:zz-id]] [[roam:Zz-org]] [[id:o]]"),
+            ("work/plan.org", "[[file:../Private/Zz-org.org][x]] [[file:../Private/Zz-gone.org]] [[Zz Diary#Monday]] [[Zz Diary|x]] [[id:zz-id]] [[roam:Zz-org]] [[id:o]]"),
             ("Private/Zz Diary.md", "[[daily]]"),
             ("Private/Zz-org.org", ":PROPERTIES:\n:ID: zz-id\n:END:\n#+title: Zz title\n#+filetags: :zztag:\n"),
         ],
@@ -186,7 +186,7 @@ fn logseq() {
             ("pages/Zz.md", "- x"),
             ("pages/Zz Plan.md", "tags:: zztag\n\n- x"),
         ],
-        &["Zz___Diary", "Zz___Diary___deep.md", "pages/zz", "Zz Plan"],
+        &["Zz/Diary", "Zz___Diary___deep.md", "pages/zz", "Zz Plan"],
     );
 }
 

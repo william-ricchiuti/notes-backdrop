@@ -15,7 +15,8 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
   did nothing before may hide notes now.
 - A folder you hide leaves the desktop and the saved layout at once, also while the wallpaper is
   paused or the drive with your notes is unplugged.
-- Links to hidden notes no longer leave a dot on the wallpaper or a name in `layout.json`.
+- Links to hidden notes no longer leave a dot on the wallpaper or a name in `layout.json`, which
+  now only you can read. In Logseq, a page can be hidden by the name it shows (`a/b`).
 - **Reset to defaults** and pasted settings no longer clear your ignored folders.
 - An `ignorePaths` the app can't understand counts as a mistake in `config.json`, so the wallpaper
   doesn't go on without it. Two `ignorePaths` lists in one file are joined.

@@ -102,6 +102,11 @@ struct Worker {
 impl Worker {
     fn new(opts: LayoutOptions, cache_path: Option<PathBuf>, publish_every: Duration, on_frame: Box<dyn Fn(LayoutFrame) + Send>) -> Self {
         let cache = cache_path.as_deref().and_then(PositionCache::load);
+        if cache.is_some() && let Some(path) = &cache_path {
+            // Versions up to 1.0.0-beta.2 made it readable by every user of the Mac.
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
         Worker {
             clock: (opts.now_ms, SystemTime::now()),
             opts,

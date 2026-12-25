@@ -531,7 +531,14 @@ fn saved_positions_forget_and_stay_private() {
     assert!(!text().contains("Hidden one") && text().contains("note 299"));
     engine.stop();
 
-    // Hidden while the app wasn't running, or the last run crashed first.
+    // Hidden while the app wasn't running, or the last run crashed first. An unchanged file
+    // from an older version isn't written again, but isn't left readable by everyone either.
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    let (engine, rx) = spawn();
+    assert!(engine.set_graph(graph(&all[..300])));
+    rx.recv_timeout(Duration::from_secs(60)).unwrap();
+    engine.stop();
+    assert_eq!(mode(&path), 0o600);
     let (engine, rx) = spawn();
     assert!(engine.set_graph(graph(&all[..200])));
     rx.recv_timeout(Duration::from_secs(60)).unwrap();

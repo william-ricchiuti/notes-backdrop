@@ -10,6 +10,8 @@ mod logseq;
 pub(super) mod markdown;
 mod org;
 
+pub(super) use logseq::page_name;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;

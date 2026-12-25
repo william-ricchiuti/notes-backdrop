@@ -44,8 +44,9 @@ Known differences, on purpose:
 - **`ignorePaths`:** the native app also hides a note written without its extension
   (`Private/Diary`) and takes `Private/*`, `~/…` and the full path. It ignores case
   everywhere, the web version only on macOS and Windows.
-- **A path into an ignored folder** (`[[Private/Not written yet]]`) leaves no dot in the
-  native app even when no such note exists.
+- **A link to an ignored name** (`[[Private/Not written yet]]`, or `[[Private]]` with `Private`
+  on the list) leaves no dot in the native app even when no such note exists.
+- **Notes over 16 MB:** the native app reads only the first 16 MB.
 - **Code:** a line such as `` ```x``` `` is inline code in the native app and opens a code
   block in the web version. Spans written with two or more backticks can differ too.
 

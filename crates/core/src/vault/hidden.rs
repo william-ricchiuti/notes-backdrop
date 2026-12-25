@@ -129,12 +129,17 @@ impl HiddenNames {
 
     /// Whether an unresolved link called `target` names a hidden note.
     fn hides(&self, root: &Path, target: &str, ignore: &IgnoreList) -> bool {
-        let target = strip_dots(target);
-        // "Work/../Private/x" is "Private/x".
-        let target = join("", target).unwrap_or_else(|| target.to_string());
-        // A path into an ignored folder, or a name on the list, is hidden even when no note
-        // is there (yet).
-        self.names.contains_key(&fold(&target)) || (!target.is_empty() && ignore.hides(root, &root.join(&target)))
+        // "Diary#Monday" or "Diary|label", in a format that doesn't have those, still shows
+        // the note's name.
+        let name = target.split(['#', '|', '^']).next().unwrap_or(target).trim_end();
+        [target, name].into_iter().any(|target| {
+            let target = strip_dots(target);
+            // "Work/../Private/x" is "Private/x".
+            let target = join("", target).unwrap_or_else(|| target.to_string());
+            // A path into an ignored folder, or a name on the list, is hidden even when no
+            // note is there (yet).
+            self.names.contains_key(&fold(&target)) || (!target.is_empty() && ignore.hides(root, &root.join(&target)))
+        })
     }
 
     /// Takes the unresolved links that name a hidden note out of `graph`.

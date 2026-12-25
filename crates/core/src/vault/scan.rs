@@ -15,7 +15,7 @@ use std::time::UNIX_EPOCH;
 use rayon::prelude::*;
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
-use super::formats::NoteExtra;
+use super::formats::{NoteExtra, page_name};
 use super::formats::markdown::blank_code;
 use super::guard::{Guard, real_home};
 use super::kind::{SourceKind, note_stem};
@@ -114,8 +114,11 @@ impl IgnoreList {
         let Some(rel) = relative(root, path) else { return true };
         let rel = fold(&rel);
         let stem = note_stem(&rel);
+        // Logseq keeps the page a/b in the file a___b.md; the wallpaper and Logseq show a/b.
+        let page = stem.rsplit('/').next().filter(|n| n.contains("___") || n.contains('%')).map(|n| fold(&page_name(n)));
         self.0.iter().any(|p| {
             rel == *p
+                || page.as_ref() == Some(p)
                 || stem == p
                 || rel.strip_prefix(p).is_some_and(|rest| rest.starts_with('/'))
                 || (!p.contains('/') && (rel.split('/').any(|seg| seg == p) || stem.rsplit('/').next() == Some(p.as_str())))
@@ -345,6 +348,9 @@ mod tests {
                 assert!(hides(p, rel), "{p} {rel}");
             }
         }
+        // A Logseq page by the name it shows.
+        assert!(hides("Private/Diary", "pages/Private___Diary.md") && hides("private/diary/", "pages/Private%2FDiary.md"));
+        assert!(!hides("Private/Diary", "pages/Private___Diary___x.md"));
         // Nothing left to compare hides nothing.
         for p in ["", " ", "/", "./", "*", "**", "/v/My Vault", "/v/My Vault/"] {
             assert!(!hides(p, "Private/Diary.md"), "{p:?}");
