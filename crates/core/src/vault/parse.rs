@@ -7,6 +7,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rustc_hash::FxHashSet as HashSet;
 
 use super::formats::markdown::split_frontmatter;
 use super::scan::fold;
@@ -57,15 +58,13 @@ fn is_js_ws(c: char) -> bool {
 /// is #project), in its first spelling. A tag of digits only is not one (#2024).
 pub fn extract_tags(content: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::default();
     let mut add = |t: &str| {
         let v: String = js_trim(t).chars().filter(|c| !matches!(c, '\'' | '"' | '#')).collect();
         if v.chars().all(char::is_numeric) {
             return;
         }
-        let key = fold(&v);
-        if !seen.contains(&key) {
-            seen.push(key);
+        if seen.insert(fold(&v)) {
             out.push(v);
         }
     };

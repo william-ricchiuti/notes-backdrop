@@ -5,6 +5,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rustc_hash::FxHashSet as HashSet;
 
 use super::markdown::{blank_code, percent_decode};
 
@@ -113,14 +114,19 @@ pub fn parse(content: &str) -> Page {
         }
     }
     let mut links = page.tags.clone();
+    let mut known: HashSet<String> = links.iter().map(|l| l.to_lowercase()).collect();
+    let mut add = |s: &str| {
+        if !s.is_empty() && known.insert(s.to_lowercase()) {
+            links.push(s.to_string());
+        }
+    };
     // `[[page]]` and `#[[page]]` in order, then `#tag`; both after `tags::`.
     for m in PAGE_REF.captures_iter(&text) {
-        push_unique(&mut links, m[2].trim().to_string());
+        add(m[2].trim());
     }
     let no_refs = PAGE_REF.replace_all(&text, " ");
     for m in HASH_TAG.captures_iter(&no_refs) {
-        let tag = m[1].trim_end_matches(['.', ':']);
-        push_unique(&mut links, tag.to_string());
+        add(m[1].trim_end_matches(['.', ':']));
     }
     page.links = links;
     for m in BLOCK_ID.captures_iter(&text) {

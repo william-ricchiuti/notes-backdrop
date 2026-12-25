@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::super::kind::{is_note_name, note_stem};
 
@@ -221,43 +222,35 @@ fn blank_inline_code(line: &str) -> String {
     if !line.contains('`') {
         return line.to_string();
     }
+    // Every run of backticks, and the next one as long: found once from the back, so a long
+    // line of stray backticks isn't searched to its end for each of them.
     let b = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
+    let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
-    let mut copied = 0;
     while i < b.len() {
-        if b[i] != b'`' {
-            i += 1;
-            continue;
+        let n = b[i..].iter().take_while(|&&c| c == b'`').count();
+        if n > 0 {
+            runs.push((i, n));
         }
-        let start = i;
-        while i < b.len() && b[i] == b'`' {
-            i += 1;
-        }
-        let n = i - start;
-        // Find the closing run of exactly n backticks.
-        let mut j = i;
-        let mut close = None;
-        while j < b.len() {
-            if b[j] == b'`' {
-                let s = j;
-                while j < b.len() && b[j] == b'`' {
-                    j += 1;
-                }
-                if j - s == n {
-                    close = Some(j);
-                    break;
-                }
-            } else {
-                j += 1;
-            }
-        }
-        if let Some(end) = close {
+        i += n.max(1);
+    }
+    let mut closes: Vec<Option<usize>> = vec![None; runs.len()];
+    let mut last: HashMap<usize, usize> = HashMap::default();
+    for (r, &(_, n)) in runs.iter().enumerate().rev() {
+        closes[r] = last.insert(n, r);
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut copied = 0;
+    let mut r = 0;
+    while r < runs.len() {
+        if let Some(close) = closes[r] {
+            let (start, end) = (runs[r].0, runs[close].0 + runs[close].1);
             out.push_str(&line[copied..start]);
             out.push_str(&" ".repeat(line[start..end].chars().count()));
             copied = end;
-            i = end;
+            r = close;
         }
+        r += 1;
     }
     out.push_str(&line[copied..]);
     out

@@ -111,14 +111,11 @@ pub(super) struct TagNames(HashMap<String, String>);
 
 impl TagNames {
     pub fn of(&mut self, tags: &[String]) -> Vec<String> {
-        let mut out: Vec<String> = Vec::with_capacity(tags.len());
-        for t in tags {
-            let name = self.0.entry(fold(t)).or_insert_with(|| t.clone());
-            if !out.contains(name) {
-                out.push(name.clone());
-            }
-        }
-        out
+        let mut seen: HashSet<String> = HashSet::default();
+        tags.iter()
+            .map(|t| self.0.entry(fold(t)).or_insert_with(|| t.clone()).clone())
+            .filter(|name| seen.insert(name.clone()))
+            .collect()
     }
 }
 
