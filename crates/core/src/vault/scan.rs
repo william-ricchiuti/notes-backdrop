@@ -51,15 +51,19 @@ pub fn nfc(s: &str) -> Cow<'_, str> {
 
 /// The form names are compared in: composed accents, lower case. macOS may store "é" as
 /// "e" plus an accent while a typed one is a single character, and its disks ignore case.
+/// Letter by letter, so that a name folds the same alone as inside a path:
+/// `str::to_lowercase` writes a Greek capital sigma by what follows it.
 pub fn fold(s: &str) -> String {
-    if s.is_ascii() { s.to_ascii_lowercase() } else { nfc(s).to_lowercase() }
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
+    nfc(s).chars().flat_map(char::to_lowercase).map(|c| if c == '\u{3c2}' { '\u{3c3}' } else { c }).collect()
 }
 
 /// An `ignorePaths` entry in the form paths are compared in, however the folder was
 /// written: "Private/", "/Private", "./Private", "Private/*", another case, or the full
 /// path. Empty when nothing is left to compare.
-fn ignore_pattern(root: &str, pattern: &str) -> String {
-    let p = pattern.trim();
+fn ignore_pattern(root: &str, p: &str) -> String {
     // "~/Notes/Private": the full path as people shorten it.
     let p = match p.strip_prefix("~/").zip(real_home()) {
         Some((rest, home)) => fold(&home.join(rest).to_string_lossy()),
@@ -86,7 +90,17 @@ pub(crate) struct IgnoreList(Vec<String>);
 impl IgnoreList {
     pub fn new(root: &Path, patterns: &[String]) -> IgnoreList {
         let root = root.to_str().unwrap_or("");
-        IgnoreList(patterns.iter().map(|p| ignore_pattern(root, p)).filter(|p| !p.is_empty()).collect())
+        // As typed too: a folder's name may really end in a space.
+        let mut list: Vec<String> =
+            patterns.iter().flat_map(|p| [p.trim(), p.as_str()]).map(|p| ignore_pattern(root, p)).collect();
+        list.retain(|p| !p.trim().is_empty());
+        list.sort_unstable();
+        list.dedup();
+        IgnoreList(list)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     /// True when a pattern equals the relative path, is a prefix folder of it, or equals
@@ -308,6 +322,14 @@ mod tests {
         assert!(!hides("Private", "Private notes/x.md") && !hides("Private/Di", "Private/Diary.md"));
         // Composed or decomposed accents.
         assert!(hides("Caf\u{e9}", "Cafe\u{301}/x.md") && hides("Cafe\u{301}/", "CAF\u{c9}/x.md"));
+        // A name that ends in a space, typed or pasted with it.
+        assert!(hides("Private ", "Private /x.md") && hides("/v/My Vault/Private ", "Private /x.md"));
+        // Greek capitals, whose last sigma has a small letter of its own.
+        for p in ["\u{39f}\u{394}\u{39f}\u{3a3}", "\u{3bf}\u{3b4}\u{3bf}\u{3c2}"] {
+            for rel in ["\u{39f}\u{394}\u{39f}\u{3a3}.md", "\u{39f}\u{394}\u{39f}\u{3a3}/x.md", "a/\u{3bf}\u{3b4}\u{3bf}\u{3c2}.md"] {
+                assert!(hides(p, rel), "{p} {rel}");
+            }
+        }
         // Nothing left to compare hides nothing.
         for p in ["", " ", "/", "./", "*", "**", "/v/My Vault", "/v/My Vault/"] {
             assert!(!hides(p, "Private/Diary.md"), "{p:?}");
