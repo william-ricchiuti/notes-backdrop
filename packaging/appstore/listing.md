@@ -88,23 +88,22 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 
 ## Promotional text (170)
 
-> Turn your notes, or any folder, into a calm, living desktop. Every note or file is a point,
-> every link a line, and the picture changes as you work.
+> Turn your notes, or any folder, into your desktop wallpaper. Every note or file is a dot, links
+> are lines, and the picture changes when you save.
 
-(147 characters. Promotional text can be changed at any time without a review.)
+(145 characters. Promotional text can be changed at any time without a review.)
 
 ## Description (4000)
 
-> Notes Backdrop draws the graph of your notes, or of any folder, behind your desktop icons.
-> Every note is a point, every link between notes is a line, and the picture updates as you
-> write: save a note and the wallpaper follows.
+> Notes Backdrop turns your notes, or any folder, into your Mac's desktop wallpaper. Every note is
+> a dot, linked notes are joined by lines, and the picture changes when you save a note.
 >
 > WHAT IT READS
 > • Obsidian vaults: notes, wikilinks, tags and folders.
 > • Logseq, Dendron, Foam, Zettlr and org-roam folders, and plain Markdown or org notes with
 >   links: wikilinks, Markdown links and org links.
-> • Any other folder: every file is a dot linked to its folder, coloured by file type and
->   optionally sized by file size. Only names, sizes and dates are used.
+> • Any other folder: every file is a dot linked to its folder. Dots can be coloured by file type
+>   and sized by file size. Only names, sizes and dates are used.
 > The app detects what kind of folder you chose. To do that it may open some Markdown or org
 > files in it and look for links. Settings shows what it found and lets you change it with
 > "Read as". Until you choose a folder, a built-in sample graph shows.
@@ -120,12 +119,14 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 > • It remembers the graph's shape, so it doesn't have to work it out again after a restart.
 >
 > LOOKS
-> • Night Sky: your notes as a field of stars, with the busiest notes shining brightest.
+> • Night Sky: your notes as a field of stars. The most linked ones shine brightest, and links
+>   between notes with the same tag become constellations.
 > • Aurora Lite: soft curtains of light rising over your biggest groups of tags.
 > • Ink & Paper: ink on warm paper. With motion on, saving a note bleeds a little ink.
 > • Pulse: a still graph on dark slate. With motion on, light travels along the links from
 >   the note you just saved.
-> • Breathing Glow: the classic glowing graph, coloured by tag, folder or age.
+> • Breathing Glow: glowing dots joined by faint lines, in one colour or coloured by tag, folder
+>   or age.
 > Colours, sizes, labels, clustering by tag and which folders to leave out are all in
 > Settings, with presets to start from.
 >
@@ -148,7 +149,7 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 > Obsidian is a trademark of Dynalist Inc. Notes Backdrop is an independent app, not
 > affiliated with or endorsed by the makers of any app named here.
 
-(2,788 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
+(2,833 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
 released yet (no download on GitHub Releases, not in Obsidian's community store; it has to be
 built from source). Once it ships, add back, after "Export the current picture as a PNG.":
 
@@ -210,6 +211,11 @@ real vault (2,825 notes, read only), in this order:
 3. `3-ink-paper.jpg`: Ink & Paper
 4. `4-pulse-burst.jpg`: Pulse, mid-way through the light that runs out from a saved note
 5. `5-default.jpg`: the default look
+
+**Check before 1.1 (needs the real vault):** 2, 4 and 5 were made before Aurora Lite, Pulse and the
+default look were redrawn, and 5 is one solid purple shape. Render all five again from the commit
+1.1 is built from, so the store shows what the app draws. In Night Sky only links between notes
+with the same tag are drawn.
 
 They show the wallpaper alone. No note names are drawn (labels are off by default), so
 nothing private is in them. Regenerate:
