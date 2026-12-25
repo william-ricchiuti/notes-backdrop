@@ -41,17 +41,16 @@ cask "notes-backdrop" do
   # Settings, layout cache and custom presets; WebKit data from the settings window; Sparkle's
   # state lives under Caches and Preferences. Exported PNGs in ~/Pictures are the user's.
   # The app was called Vault Wallpaper, then Constellate, and copied those apps' folders on first
-  # launch. The old copies hold note names, so remove them too, unless an old app is still there.
+  # launch. The old copies hold note names, so they go to the Trash too.
   zap trash: [
+    "~/Library/Application Support/Constellate",
     "~/Library/Application Support/Notes Backdrop",
+    "~/Library/Application Support/Vault Wallpaper",
     "~/Library/Caches/com.williamricchiuti.notesbackdrop",
     "~/Library/HTTPStorages/com.williamricchiuti.notesbackdrop",
     "~/Library/HTTPStorages/com.williamricchiuti.notesbackdrop.binarycookies",
     "~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist",
     "~/Library/Saved Application State/com.williamricchiuti.notesbackdrop.savedState",
     "~/Library/WebKit/com.williamricchiuti.notesbackdrop",
-  ] + (Dir["{,#{Dir.home}}/Applications/{Constellate,Vault Wallpaper}.app"].any? ? [] : [
-    "~/Library/Application Support/Constellate",
-    "~/Library/Application Support/Vault Wallpaper",
-  ])
+  ]
 end

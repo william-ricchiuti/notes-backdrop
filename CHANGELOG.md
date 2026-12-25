@@ -84,8 +84,8 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 - Obsidian plugin: edit effects work with sharing off, the highlight goes when Obsidian quits, and
   a vault synced between Macs no longer highlights the note open on the other one. A damaged
   plugin file no longer crashes the app.
-- Homebrew: `brew uninstall --zap` also removes the update check's cookies, and what the app's
-  old names left behind once those apps are gone.
+- Homebrew: `brew uninstall --zap` also removes the update check's cookies, and the settings
+  folders of the app's old names (Constellate, Vault Wallpaper).
 
 ### Changed
 

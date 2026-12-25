@@ -43,18 +43,13 @@ def strategy(_, &b) = puts("found: #{b.call($rel, $re).join(" ")}")
 def zap(trash:) = puts(trash.map { |t| "zap: #{t}" })
 def version(v = nil) = v || "0"
 %i[sha256 url name desc homepage auto_updates depends_on app uninstall].each { |m| define_method(m) { |*, **| } }
-src = File.read(ARGV[0]).gsub("/Applications/", "#{ENV["HOME"]}/Applications/").gsub('{,#{Dir.home}}', "")
-eval(src)
+eval(File.read(ARGV[0]))
 RB
-export HOME="$T/home"
-mkdir -p "$HOME/Applications"
 C="$SRC/packaging/homebrew/notes-backdrop.rb"
 run "livecheck finds a beta while there are only betas" 0 "found: 1.0.0-beta.2" ruby "$T/read.rb" "$C" v1.0.0-beta.2,1 appcast,1 v9.0.0,0,1
 run "and only stable versions after that" 0 "found: 1.0.0" ruby "$T/read.rb" "$C" v1.1.0-beta.1,1 v1.0.0,0 v1.0.0-beta.2,1 appcast,1
 check "(no beta in the list)" test "$(grep -c beta "$LOG")" = 0
 check "zap takes the updater's cookies" grep -q 'notesbackdrop.binarycookies' "$LOG"
-check "zap takes the old name's folder" grep -q 'zap: .*/Constellate' "$LOG"
-mkdir "$HOME/Applications/Constellate.app"
-run "zap runs with the old app installed" 0 "zap: " ruby "$T/read.rb" "$C"
-check "and leaves that app's folder alone" test "$(grep -c Constellate "$LOG")" = 0
+check "zap takes the old names' folders" test "$(grep -cE 'zap: .*/(Constellate|Vault Wallpaper)$' "$LOG")" = 2
+check "the zap list is sorted, as brew style wants" test "$(grep '^zap: ' "$LOG")" = "$(grep '^zap: ' "$LOG" | LC_ALL=C sort -f)"
 finish_tests
