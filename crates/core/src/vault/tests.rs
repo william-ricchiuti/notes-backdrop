@@ -416,3 +416,49 @@ fn mass_deletes_take_one_pass() {
     // One pass per path took 10 s and more here; one pass in all takes milliseconds.
     assert!(took < std::time::Duration::from_secs(2), "{took:?}");
 }
+
+#[test]
+fn an_old_spelling_is_one_its_folder_does_not_list() {
+    let root = Path::new("/v");
+    let list = |dir: &Path| {
+        let names: &[&str] = match dir.to_str().unwrap() {
+            "/v" => &["Projects", "Note.md"],
+            "/v/Projects" | "/v/projects" => &["A.md"],
+            _ => return None,
+        };
+        Some(names.iter().map(OsString::from).collect())
+    };
+    let paths = ["/v/note.md", "/v/Note.md", "/v/projects/A.md", "/v/Projects/A.md", "/v/Projects/a.md"];
+    let gone = unlisted(root, paths.iter().map(Path::new), list);
+    assert_eq!(gone, ["/v/note.md", "/v/projects/A.md", "/v/Projects/a.md"].map(PathBuf::from));
+    assert!(unlisted(root, [Path::new("/v/away/x.md")].into_iter(), |_| None).is_empty());
+}
+
+/// On a disk that tells capitals apart both files are real.
+#[cfg(target_os = "linux")]
+#[test]
+fn notes_that_differ_in_capitals_both_stay() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "note.md", 1);
+    let mut v = Vault::scan(d.path(), VaultOptions::default());
+    write(d.path(), "Note.md", 1);
+    assert!(v.refresh_paths(&[d.path().join("Note.md")]));
+    assert_eq!(v.len(), 2);
+}
+
+/// Needs a Mac's usual disk, which ignores capitals.
+#[cfg(target_os = "macos")]
+#[test]
+fn renaming_only_the_capitals_does_not_double_notes() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "ideas/one.md", 1);
+    write(d.path(), "todo.md", 1);
+    let mut v = Vault::scan(d.path(), VaultOptions::default());
+    let at = |n: &str| d.path().join(n);
+    fs::rename(at("todo.md"), at("Todo.md")).unwrap();
+    fs::rename(at("ideas"), at("Ideas")).unwrap();
+    assert!(v.refresh_paths(&[at("todo.md"), at("Todo.md"), at("Ideas")]));
+    let mut names: Vec<_> = v.paths().map(Path::to_path_buf).collect();
+    names.sort();
+    assert_eq!(names, [at("Ideas/one.md"), at("Todo.md")]);
+}

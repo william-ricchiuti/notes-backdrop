@@ -15,6 +15,7 @@ mod scan;
 mod watch;
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -244,7 +245,11 @@ impl Vault {
         reparse.sort_unstable();
         reparse.dedup();
 
-        let fresh = parse_all(self.opts.kind, &self.root, &reparse);
+        let mut fresh = parse_all(self.opts.kind, &self.root, &reparse);
+        for path in self.old_spellings(&fresh, &dropped) {
+            fresh.retain(|e| e.path != path);
+            changed |= self.entries.remove(&path).is_some();
+        }
         for entry in fresh {
             let was = dropped.remove(&entry.path);
             let differs = match was.as_ref().or_else(|| self.entries.get(&entry.path)) {
@@ -317,6 +322,48 @@ impl Vault {
         }
         self.entries.extract_if(|p, _| p.parent().is_some_and(|d| missing.contains(d))).collect()
     }
+
+    /// Paths that are only an old spelling of another one. Most Macs ignore capitals in
+    /// file names, so after `note.md` is renamed to `Note.md` both still open the file;
+    /// the folder's own listing has just the real name.
+    fn old_spellings(&self, fresh: &[Entry], dropped: &HashMap<PathBuf, Entry>) -> Vec<PathBuf> {
+        let new = |p: &Path| !self.entries.contains_key(p) && !dropped.contains_key(p);
+        let fold = |p: &Path| p.to_string_lossy().to_lowercase();
+        let mut groups: HashMap<String, HashSet<&Path>> = HashMap::new();
+        for e in fresh.iter().filter(|e| new(&e.path)) {
+            groups.entry(fold(&e.path)).or_default().insert(&e.path);
+        }
+        if groups.is_empty() {
+            return Vec::new();
+        }
+        for path in self.entries.keys().chain(fresh.iter().map(|e| &e.path)) {
+            if let Some(group) = groups.get_mut(&fold(path)) {
+                group.insert(path);
+            }
+        }
+        let twice = groups.into_values().filter(|g| g.len() > 1).flatten();
+        unlisted(&self.root, twice, |dir| {
+            Some(std::fs::read_dir(dir).ok()?.flatten().map(|e| e.file_name()).collect())
+        })
+    }
+}
+
+/// Those of `paths` with a name on the way down from `root` that its folder doesn't
+/// list. A folder that can't be listed settles nothing.
+fn unlisted<'a>(
+    root: &Path,
+    paths: impl Iterator<Item = &'a Path>,
+    list: impl Fn(&Path) -> Option<HashSet<OsString>>,
+) -> Vec<PathBuf> {
+    let mut seen: HashMap<PathBuf, Option<HashSet<OsString>>> = HashMap::new();
+    let mut listed = |path: &Path| {
+        path.ancestors().take_while(|p| *p != root).all(|p| {
+            let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return true };
+            let names = seen.entry(dir.to_path_buf()).or_insert_with(|| list(dir));
+            names.as_ref().is_none_or(|n| n.contains(name))
+        })
+    };
+    paths.filter(|p| !listed(p)).map(Path::to_path_buf).collect()
 }
 
 /// Reads many files of `kind` in parallel, dropping any that fail.
