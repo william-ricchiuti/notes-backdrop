@@ -151,6 +151,11 @@ pub(super) fn keeps(key: &str) -> bool {
     key == "vaultPath" || rule(key).is_some_and(|(_, keep)| keep)
 }
 
+/// Whether the key is one of ours, the web-only ones included.
+pub(super) fn known(key: &str) -> bool {
+    key == "vaultPath" || rule(key).is_some()
+}
+
 fn rule(key: &str) -> Option<(Rule, bool)> {
     let find = |t: &[(&str, Rule)]| t.iter().find(|(k, _)| *k == key).map(|(_, r)| *r);
     find(RULES).map(|r| (r, true)).or_else(|| find(DROPPED).map(|r| (r, false)))

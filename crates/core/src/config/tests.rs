@@ -201,6 +201,9 @@ fn load_save_and_import() {
     assert!(!s.config.grain);
     assert_eq!(s.config.theme, "default");
 
+    std::fs::write(&legacy, r#"{"name":"obsidian-live-wallpaper","version":"1.3.0","port":3000}"#).unwrap();
+    assert!(matches!(import_legacy(&legacy), Err(ConfigError::NotSettings)));
+
     std::fs::write(&path, "{ not json").unwrap();
     assert!(matches!(load(&path), Err(ConfigError::Json(_))));
 }

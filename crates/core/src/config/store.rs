@@ -32,8 +32,14 @@ pub fn load(path: &Path) -> Result<Sanitized, ConfigError> {
 
 /// Reads an old web-version `config.json`. Its web-only keys are dropped, and so is any
 /// key that has since become invalid, so one stale value doesn't block the import.
+/// A file with none of our keys (a `package.json` next to it) is refused.
 pub fn import_legacy(path: &Path) -> Result<Sanitized, ConfigError> {
-    Config::from_json(&fs::read_to_string(path).map_err(ConfigError::Io)?)
+    let text = fs::read_to_string(path).map_err(ConfigError::Io)?;
+    let loaded = Config::from_json(&text)?;
+    match parse(&text) {
+        Some(Value::Object(o)) if o.keys().any(|k| validate::known(k)) => Ok(loaded),
+        _ => Err(ConfigError::NotSettings),
+    }
 }
 
 /// Writes `config` atomically. What is in the file and not in `config` stays there: keys

@@ -13,6 +13,9 @@ use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, Messag
 use serde_json::Value;
 use vw_core::config::{self, Config};
 
+/// The settings an import replaced, next to `config.json`.
+const BEFORE_IMPORT: &str = "config.before-import.json";
+
 /// Asks for the old file, imports it and saves over `config_path`. Returns `true` if
 /// the config was written (the config watcher then restyles and rescans).
 pub fn run(config_path: &Path, current: &Config) -> bool {
@@ -39,7 +42,7 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
             .set_level(MessageLevel::Warning)
             .set_title("Replace your settings?")
             .set_description(format!(
-                "Your current settings will be replaced by the ones in {}.",
+                "Your current settings will be replaced by the ones in {}. A copy of them stays next to config.json as {BEFORE_IMPORT}.",
                 file.display()
             ))
             .set_buttons(MessageButtons::OkCancel)
@@ -48,7 +51,13 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
             return false;
         }
     }
-    let cfg = merge(imported.config, current);
+    let (cfg, folder_kept) = merge(imported.config, current);
+    if config_path.exists()
+        && let Err(e) = fs::copy(config_path, config_path.with_file_name(BEFORE_IMPORT))
+    {
+        message(MessageLevel::Error, "Could not keep a copy of your current settings", &e.to_string());
+        return false;
+    }
     if let Err(e) = config::save(config_path, &cfg) {
         message(
             MessageLevel::Error,
@@ -80,15 +89,18 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
     if !imported.issues.is_empty() {
         let keys: Vec<&str> = imported.issues.iter().map(|i| i.key.as_str()).collect();
         notes.push(format!(
-            "Skipped (invalid or web-only): {}.",
+            "Skipped (not valid): {}.",
             keys.join(", ")
         ));
     }
-    if cfg
-        .vault_path
-        .as_deref()
-        .is_none_or(|p| !Path::new(p).is_dir())
-    {
+    if let Err(e) = config::read_presets(&presets_path(config_path)) {
+        notes.push(format!("Custom presets were not added: this app's custom-presets.json can't be read ({e})."));
+    }
+    if folder_kept {
+        notes.push("The folder in that file isn't on this Mac, so your current folder stays.".into());
+    } else if cfg.vault_path.is_none() {
+        notes.push("No folder is chosen yet. Use Choose Folder… to pick one.".into());
+    } else if cfg.vault_path.as_deref().is_some_and(|p| !config::vault_dir(p).is_dir()) {
         notes.push(
             "The folder in that file wasn't found; use Choose Folder… to pick it.".into(),
         );
@@ -97,12 +109,30 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
     true
 }
 
-/// The imported config, keeping the current vault when the old file has none.
-pub fn merge(mut imported: Config, current: &Config) -> Config {
-    if imported.vault_path.as_deref().is_none_or(str::is_empty) {
+/// The imported config, with what the web version's file can't know from `current`: this
+/// app's own settings, and the folder when the file has none or one that isn't on this Mac.
+/// Also returns whether the file's folder was passed over like that.
+pub fn merge(mut imported: Config, current: &Config) -> (Config, bool) {
+    let missing = imported.vault_path.as_deref().is_some_and(|p| !config::vault_dir(p).is_dir());
+    let keep = current.vault_path.is_some() && (missing || imported.vault_path.is_none());
+    if keep {
         imported.vault_path = current.vault_path.clone();
+        // Still the same folder: what is hidden in it stays hidden.
+        for p in &current.ignore_paths {
+            if !imported.ignore_paths.contains(p) {
+                imported.ignore_paths.push(p.clone());
+            }
+        }
+        if imported.source_kind == Default::default() {
+            imported.source_kind = current.source_kind;
+        }
     }
-    imported
+    if imported.node_size == Default::default() {
+        imported.node_size = current.node_size;
+    }
+    imported.hide_menu_bar_icon |= current.hide_menu_bar_icon;
+    imported.show_in_dock |= current.show_in_dock;
+    (imported, keep && missing)
 }
 
 /// Adds the old `custom-presets.json` (if any) to ours; a preset whose name we already
@@ -125,7 +155,8 @@ fn import_presets_file(old: &Path, config_path: &Path) -> Option<usize> {
         return None;
     }
     let incoming = read_array(old)?;
-    let mut list = read_array(&ours).unwrap_or_default();
+    // Ours can't be read: adding to it would replace what is in it.
+    let mut list = config::read_presets(&ours).ok()?;
     let added = merge_presets(&mut list, incoming);
     if added > 0 {
         let mut text = serde_json::to_string_pretty(&Value::Array(list)).ok()?;
@@ -195,9 +226,30 @@ mod tests {
         let imported = config::Config::from_json(r##"{"theme":"aurora","accent":"#ff0000"}"##)
             .unwrap()
             .config;
-        let cfg = merge(imported, &current);
+        let (cfg, _) = merge(imported, &current);
         assert_eq!(cfg.vault_path.as_deref(), Some("/v"));
         assert_eq!(cfg.theme, "aurora");
+    }
+
+    #[test]
+    fn a_folder_from_another_computer_doesnt_replace_a_working_one() {
+        let current = Config {
+            vault_path: Some("/v".into()),
+            ignore_paths: vec!["Private".into()],
+            hide_menu_bar_icon: true,
+            node_size: config::NodeSize::FileSize,
+            ..Config::default()
+        };
+        let imported = Config { vault_path: Some("/not/on/this/mac".into()), ignore_paths: vec!["x".into()], ..Config::default() };
+        let (cfg, kept) = merge(imported.clone(), &current);
+        assert!(kept);
+        assert_eq!(cfg.vault_path.as_deref(), Some("/v"));
+        assert_eq!(cfg.ignore_paths, ["x", "Private"], "hidden folders stay hidden");
+        assert!(cfg.hide_menu_bar_icon && cfg.node_size == config::NodeSize::FileSize);
+        // Nothing to keep: the file's folder may be on a drive that isn't attached.
+        let (cfg, kept) = merge(imported, &Config::default());
+        assert!(!kept);
+        assert_eq!(cfg.vault_path.as_deref(), Some("/not/on/this/mac"));
     }
 
     #[test]
@@ -206,13 +258,10 @@ mod tests {
             vault_path: Some("/v".into()),
             ..Config::default()
         };
-        let imported = config::Config::from_json(r#"{"vaultPath":"/old"}"#)
-            .unwrap()
-            .config;
-        assert_eq!(
-            merge(imported, &current).vault_path.as_deref(),
-            Some("/old")
-        );
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().to_str().map(str::to_owned);
+        let imported = Config { vault_path: old.clone(), ..Config::default() };
+        assert_eq!(merge(imported, &current).0.vault_path, old);
     }
 
     #[test]
@@ -254,7 +303,7 @@ mod tests {
         )
         .unwrap();
         let s = config::import_legacy(&old.join("config.json")).unwrap();
-        let cfg = merge(s.config, &Config::default());
+        let (cfg, _) = merge(s.config, &Config::default());
         config::save(&new.join("config.json"), &cfg).unwrap();
         assert_eq!(
             import_presets(&old.join("config.json"), &new.join("config.json")),

@@ -287,6 +287,8 @@ pub enum ConfigError {
     Json(serde_json::Error),
     /// The root (of a file or a patch) is not a JSON object.
     NotObject,
+    /// A JSON object with none of the config's keys.
+    NotSettings,
     UnknownKey(String),
     Invalid { key: String, message: String },
 }
@@ -303,6 +305,7 @@ impl fmt::Display for ConfigError {
             ConfigError::Io(e) => write!(f, "{e}"),
             ConfigError::Json(e) => write!(f, "invalid JSON: {e}"),
             ConfigError::NotObject => f.write_str("config root must be a JSON object"),
+            ConfigError::NotSettings => f.write_str("there are no Notes Backdrop settings in it"),
             ConfigError::UnknownKey(k) => write!(f, "unknown config key: {k}"),
             ConfigError::Invalid { message, .. } => f.write_str(message),
         }
