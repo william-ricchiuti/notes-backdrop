@@ -34,9 +34,12 @@ static TAGS_INLINE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static WIKILINK: LazyLock<Regex> = LazyLock::new(|| re(r"(!?)\[\[([^\[\]|#]+)(?:[|#][^\[\]]*)?\]\]"));
 static NON_NOTE_EXT: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|pdf|mp3|mp4|m4a|wav|ogg|webm|mov|canvas|excalidraw|base|csv|zip)$")
+    re(r"(?i)\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|pdf|mp3|mp4|m4a|wav|ogg|webm|mov|canvas|base|csv|zip)$")
 });
 static ANY_EXT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\.[a-z0-9]{1,6}$"));
+// Excalidraw saves a drawing as "Name.excalidraw.md", which is a note, but it is linked as
+// [[Name.excalidraw]]. Kept as a link; never shown when no note answers.
+static EXCALIDRAW: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\.excalidraw$"));
 static MD_EXT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\.md$"));
 
 /// JavaScript's `String.prototype.trim`.
@@ -101,16 +104,30 @@ fn split_lines(s: &str) -> impl Iterator<Item = &str> {
     s.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
+/// Whether an embedded name ends in a file type that isn't a note's. One without a letter
+/// is part of the name: "Meeting 10.30", "v1.2".
+fn is_other_file(target: &str) -> bool {
+    ANY_EXT.find(target).is_some_and(|ext| ext.as_str().contains(|c: char| c.is_ascii_alphabetic()))
+        && !MD_EXT.is_match(target)
+        && !is_drawing(target)
+}
+
+/// An Excalidraw drawing, by the name links use for it.
+pub(crate) fn is_drawing(target: &str) -> bool {
+    EXCALIDRAW.is_match(target)
+}
+
 /// Wikilink targets that point at notes, in order, `.md` suffix removed. Links to
 /// attachments (images, PDFs, audio...) and embeds of non-markdown files are skipped.
 pub fn extract_wikilinks(content: &str) -> Vec<String> {
     let mut out = Vec::new();
     for m in WIKILINK.captures_iter(content) {
-        let target = js_trim(&m[2]);
+        // In a table the alias bar is written "\|", so the target ends in "\".
+        let target = js_trim(m[2].strip_suffix('\\').unwrap_or(&m[2]));
         if target.is_empty() || NON_NOTE_EXT.is_match(target) {
             continue;
         }
-        if &m[1] == "!" && ANY_EXT.is_match(target) && !MD_EXT.is_match(target) {
+        if &m[1] == "!" && is_other_file(target) {
             continue;
         }
         out.push(MD_EXT.replace(target, "").into_owned());
@@ -214,6 +231,19 @@ mod tests {
     fn wikilinks_skip_attachments_and_strip_md() {
         let note = "[[A]] [[B|alias]] [[C#Heading]] ![[pic.png]] [[doc.pdf]] ![[D.md]] ![[E.mov]] [[F.md]] ![[G]] [[ ]]";
         assert_eq!(extract_wikilinks(note), ["A", "B", "C", "D", "F", "G"]);
+    }
+
+    #[test]
+    fn wikilinks_as_they_are_written() {
+        let rows: &[(&str, &[&str])] = &[
+            ("| [[Project Plan\\|the plan]] | ![[pic.png\\|100]] |", &["Project Plan"]),
+            ("| [[Plan#Part\\|x]] |", &["Plan"]),
+            ("![[Map.excalidraw]] [[Map.excalidraw|map]]", &["Map.excalidraw", "Map.excalidraw"]),
+            ("![[Meeting 10.30]] ![[v1.2]] ![[a.mp3]] ![[b.xlsx]]", &["Meeting 10.30", "v1.2"]),
+        ];
+        for (text, links) in rows {
+            assert_eq!(extract_wikilinks(text), *links, "{text}");
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::path::Path;
 
 use serde::{Serialize, Serializer};
 
+use super::parse::is_drawing;
 use super::scan::{Entry, fold, relative};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -235,7 +236,7 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
                 },
             };
             if resolved.is_empty() {
-                if opts.show_unresolved_links && !target.is_empty() {
+                if opts.show_unresolved_links && !target.is_empty() && !is_drawing(target) {
                     let ghost = nodes.len() as u32;
                     by_id.insert(target.clone(), ghost);
                     nodes.push(Node {

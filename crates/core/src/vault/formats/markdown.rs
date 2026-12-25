@@ -25,8 +25,9 @@ impl PathLinks {
     }
 }
 
+// The destination may hold one level of (parentheses), as in "Meeting%20(Q1).md".
 static INLINE_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(!?)\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([ \t]*(<[^<>\n]*>|[^\s()<>]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)"#)
+    Regex::new(r#"(!?)\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([ \t]*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)"#)
         .expect("valid regex")
 });
 static REF_DEF: LazyLock<Regex> = LazyLock::new(|| {
@@ -352,6 +353,13 @@ mod tests {
         let (hard, soft) = links("text [x]\n\n[x]: other.md \"Other\"\n[y]: <sub/y z.md>\n[^1]: note.md\n[w]: wiki\n", "");
         assert_eq!(hard, ["other", "sub/y z"]);
         assert_eq!(soft, ["wiki"]);
+    }
+
+    #[test]
+    fn parentheses_in_the_destination() {
+        let (hard, soft) = links("[a](Meeting%20(Q1).md) ([b](b.md)) [c](<Meeting (Q2).md> \"T\") [d](d(1).md \"T\") [e](C%23%20notes.md)", "");
+        assert_eq!(hard, ["Meeting (Q1)", "b", "Meeting (Q2)", "d(1)", "C# notes"]);
+        assert!(soft.is_empty());
     }
 
     #[test]

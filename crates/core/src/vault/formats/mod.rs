@@ -20,7 +20,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use super::graph::{Graph, GraphOptions, Link, Node, TagNames};
 use super::kind::{SourceKind, note_stem};
-use super::parse::{extract_tags, extract_wikilinks};
+use super::parse::{extract_tags, extract_wikilinks, is_drawing};
 use super::scan::{Entry, decode};
 
 /// Notes over this size are read only up to it.
@@ -250,7 +250,7 @@ impl Builder {
     /// first use. `None` when unresolved links are hidden.
     fn ghost(&mut self, name: &str) -> Option<u32> {
         let name = name.trim();
-        if !self.show_ghosts || name.is_empty() {
+        if !self.show_ghosts || name.is_empty() || is_drawing(name) {
             return None;
         }
         let key = name.to_lowercase();

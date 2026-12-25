@@ -237,3 +237,15 @@ fn a_byte_order_mark_does_not_hide_the_properties() {
         assert_eq!(ids(&g), ["a", "b"]);
     }
 }
+
+#[test]
+fn a_drawing_is_linked_when_its_note_exists() {
+    for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+        let d = tempfile::tempdir().unwrap();
+        note(d.path(), "Map.excalidraw.md", "x");
+        note(d.path(), "X.md", "![[Map.excalidraw]] [[Gone.excalidraw]]");
+        let g = Vault::scan(d.path(), opts(kind)).graph();
+        assert_eq!(ids(&g), ["Map.excalidraw", "X"], "{kind:?}");
+        assert_eq!(g.links.len(), 1);
+    }
+}
