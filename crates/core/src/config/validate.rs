@@ -156,6 +156,12 @@ pub(super) fn known(key: &str) -> bool {
     key == "vaultPath" || rule(key).is_some()
 }
 
+/// `ignorepaths` or `ignore_paths` for `ignorePaths`.
+fn same_word(a: &str, b: &str) -> bool {
+    let letters = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect::<String>();
+    letters(a) == letters(b)
+}
+
 fn rule(key: &str) -> Option<(Rule, bool)> {
     let find = |t: &[(&str, Rule)]| t.iter().find(|(k, _)| *k == key).map(|(_, r)| *r);
     find(RULES).map(|r| (r, true)).or_else(|| find(DROPPED).map(|r| (r, false)))
@@ -164,7 +170,11 @@ fn rule(key: &str) -> Option<(Rule, bool)> {
 /// Like `sanitizePersistedConfig`, but forgiving: an invalid key is dropped (and
 /// reported) instead of rejecting the whole file, so one bad hand edit doesn't cost every
 /// other setting. The same goes for the entries of `ignorePaths` and `tagColors`: the good
-/// ones stay. Unknown keys are ignored, as on the web.
+/// ones stay. Unknown keys are ignored, as on the web (one that is a setting's name spelled
+/// another way is reported).
+///
+/// The exception is an `ignorePaths` that can't be understood: that is an error, like broken
+/// JSON, because going on without it would put the notes it hides on the desktop.
 pub fn sanitize_file(raw: &Value) -> Result<Sanitized, ConfigError> {
     let obj = raw.as_object().ok_or(ConfigError::NotObject)?;
     let mut clean = Map::new();
@@ -184,7 +194,8 @@ pub fn sanitize_file(raw: &Value) -> Result<Sanitized, ConfigError> {
             "port" => check(PORT, value, key).map(drop),
             _ => match rule(key) {
                 Some((IgnorePaths, _)) => {
-                    let (good, bad) = usable_paths(value);
+                    let (good, bad) = usable_paths(value)
+                        .map_err(|message| ConfigError::Invalid { key: key.clone(), message })?;
                     clean.insert(key.clone(), good);
                     bad
                 }
@@ -198,7 +209,10 @@ pub fn sanitize_file(raw: &Value) -> Result<Sanitized, ConfigError> {
                         clean.insert(key.clone(), v);
                     }
                 }),
-                None => Ok(()),
+                None => match RULES.iter().find(|(k, _)| same_word(k, key)) {
+                    Some((k, _)) if !obj.contains_key(*k) => Err(format!("{key} isn't a setting; it is written {k}")),
+                    _ => Ok(()),
+                },
             },
         };
         if let Err(message) = checked {
@@ -306,17 +320,33 @@ fn ignore_paths(v: &Value, key: &str) -> Result<Value, String> {
     Ok(v.clone())
 }
 
-/// The usable entries of an `ignorePaths`, and what was wrong with the rest. A single
-/// string counts as a list of one: it is a folder the user wants hidden.
-fn usable_paths(v: &Value) -> (Value, Result<(), String>) {
-    let verdict = ignore_paths(v, "ignorePaths").map(drop);
-    let good = match v {
-        Value::String(_) => vec![v.clone()],
-        Value::Array(list) => list.clone(),
-        _ => Vec::new(),
-    };
-    let good = good.into_iter().filter(|p| p.as_str().is_some_and(|s| !js_trim(s).is_empty())).collect();
-    (Value::Array(good), verdict)
+/// The entries of an `ignorePaths`, and what was wrong with it as written. Whatever still
+/// names something is used: one string is a list of one, `2024` is the folder "2024", a list
+/// in the list counts too. `Err` when what the user wants hidden can't be told (an object,
+/// `true`): showing those notes would be worse than not using the file.
+fn usable_paths(v: &Value) -> Result<(Value, Result<(), String>), String> {
+    fn add(v: &Value, out: &mut Vec<Value>) -> bool {
+        match v {
+            Value::Null => true,
+            Value::String(s) => {
+                if !js_trim(s).is_empty() {
+                    out.push(v.clone());
+                }
+                true
+            }
+            Value::Number(n) => {
+                out.push(Value::from(n.to_string()));
+                true
+            }
+            Value::Array(list) => list.iter().all(|v| add(v, out)),
+            Value::Bool(_) | Value::Object(_) => false,
+        }
+    }
+    let mut good = Vec::new();
+    if !add(v, &mut good) {
+        return Err(r#"ignorePaths must be a list of names, like ["Private", "Work/Old"]"#.into());
+    }
+    Ok((Value::Array(good), ignore_paths(v, "ignorePaths").map(drop)))
 }
 
 /// The usable entries of a `tagColors`, and what was wrong with the rest.

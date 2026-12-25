@@ -17,19 +17,24 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
   paused or the drive with your notes is unplugged.
 - Links to hidden notes no longer leave a dot on the wallpaper or a name in `layout.json`.
 - **Reset to defaults** and pasted settings no longer clear your ignored folders.
+- An `ignorePaths` the app can't understand counts as a mistake in `config.json`, so the wallpaper
+  doesn't go on without it. Two `ignorePaths` lists in one file are joined.
+- Text typed in Settings (ignored paths, the focus note) is saved when you close the window or quit.
 - The App Store version skips `~/Library` too.
 
 ### Fixed: settings
 
 - A mistake in `config.json` no longer costs you your settings. The app says what is wrong and on
   which line, and leaves the file alone. If you choose a folder instead, the old file is kept as
-  `config.broken-<time>.json`.
+  `config.broken-<time>.json`, and the folders it ignored stay ignored.
 - One bad entry in `ignorePaths` or `tagColors` no longer drops the whole list. Values the app
-  can't use stay in the file and are listed at the top of Settings.
+  can't use stay in the file and are listed at the top of Settings, and so is a setting's name
+  spelled another way (`ignorepaths`).
+- A `config.json` that is a link stays one, and the file it leads to is watched.
 - Motion stays off on a new install until you turn it on, and presets no longer turn it on.
 - A damaged `custom-presets.json` is no longer replaced by the next preset you save.
 - Importing refuses a file with no settings in it, keeps your folder if the file's folder isn't on
-  this Mac, and keeps your old settings as `config.before-import.json`.
+  this Mac, and keeps your old settings as `config.before-import.json` (`-2` for a second import).
 - Copying Constellate's settings carries on past a file that fails, and tries it again next time.
 
 ### Fixed: reading notes

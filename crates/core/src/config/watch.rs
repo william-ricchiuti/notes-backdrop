@@ -44,9 +44,18 @@ pub fn watch(path: &Path, current: Config, on_change: impl Fn(Config) + Send + '
     std::fs::create_dir_all(&dir).map_err(notify::Error::io)?;
     let name: OsString = path.file_name().map(Into::into).unwrap_or_default();
     // The folder also holds the layout cache, which is written far more often.
-    let (mut watcher, handle, batches) =
-        debounce::watcher("config", DEBOUNCE, move |p| p.file_name() == Some(name.as_os_str()))?;
+    // A linked config changes where the link leads.
+    let real = if path.is_symlink() { std::fs::canonicalize(&path).ok() } else { None };
+    let real_dir = real.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+    let (mut watcher, handle, batches) = debounce::watcher("config", DEBOUNCE, move |p| {
+        p.file_name() == Some(name.as_os_str()) || Some(p) == real.as_deref()
+    })?;
     watcher.watch(&dir, RecursiveMode::NonRecursive)?;
+    if let Some(d) = real_dir
+        && let Err(e) = watcher.watch(&d, RecursiveMode::NonRecursive)
+    {
+        eprintln!("{}: not watched: {e}", d.display());
+    }
 
     let last = Arc::new(Mutex::new(current));
     {

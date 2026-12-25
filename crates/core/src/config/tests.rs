@@ -96,6 +96,8 @@ fn whole_file_drops_only_bad_keys() {
 fn file_root_and_vault_path() {
     assert!(matches!(sanitize_file(&json!([])), Err(ConfigError::NotObject)));
     assert!(file(json!({})).config.vault_path.is_none());
+    // A file without a motion mode is from before new installs started still.
+    assert_eq!(file(json!({ "vaultPath": "/v" })).config.motion_mode, MotionMode::Balanced);
     assert_eq!(dropped(json!({ "vaultPath": "  " })), ["vaultPath"]);
     assert_eq!(dropped(json!({ "vaultPath": 3 })), ["vaultPath"]);
 }
@@ -326,12 +328,90 @@ fn picking_a_folder_keeps_the_files_other_settings() {
 #[test]
 fn one_bad_entry_costs_only_itself() {
     let s = file(json!({ "ignorePaths": ["Private", "", 3, "a/b"], "tagColors": { "a": "#112233", "b": "#fff", "c": "#445566" } }));
-    assert_eq!(s.config.ignore_paths, ["Private", "a/b"]);
+    assert_eq!(s.config.ignore_paths, ["Private", "3", "a/b"]);
     assert_eq!(s.config.tag_colors.len(), 2);
     assert_eq!(s.issues.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ignorePaths", "tagColors"]);
     assert!(s.issues[1].message.contains("tagColors.b"), "{}", s.issues[1].message);
     let s = file(json!({ "ignorePaths": "Private" }));
     assert_eq!((s.config.ignore_paths, s.issues.len()), (vec!["Private".to_string()], 1));
+    // Whatever names something hides it.
+    let s = file(json!({ "ignorePaths": [["Private"], 2024, null] }));
+    assert_eq!((s.config.ignore_paths, s.issues.len()), (vec!["Private".to_string(), "2024".to_string()], 1));
+    assert!(file(json!({ "ignorePaths": null })).config.ignore_paths.is_empty());
+}
+
+#[test]
+fn ignored_paths_that_cant_be_understood_stop_the_file() {
+    for bad in [json!({ "Private": true }), json!(true), json!(["Work", { "path": "Private" }]), json!([false])] {
+        let e = sanitize_file(&json!({ "vaultPath": "/v", "ignorePaths": bad })).unwrap_err();
+        assert!(matches!(e, ConfigError::Invalid { ref key, .. } if key == "ignorePaths"), "{bad}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, r#"{"vaultPath": "/v", "ignorePaths": ["Private"]}"#).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let _w = watch(&path, load(&path).unwrap().config, move |c| tx.send(c).unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let text = r#"{"vaultPath": "/v", "zoom": 2, "ignorePaths": {"Private": true}}"#;
+    std::fs::write(&path, text).unwrap();
+    assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err(), "the wallpaper keeps the list it has");
+    // Picking a folder instead keeps the file, and what it hides.
+    let (c, kept) = save_vault(&path, &Config::new_install(), "/v").unwrap();
+    assert_eq!(c.ignore_paths, ["Private"]);
+    assert_eq!(std::fs::read_to_string(kept.unwrap()).unwrap(), text);
+}
+
+#[test]
+fn a_second_ignore_list_adds_to_the_first() {
+    let s = Config::from_json(r#"{"ignorePaths": ["Private"], "zoom": 1, "zoom": 2, "ignorePaths": ["Work"]}"#).unwrap();
+    assert_eq!((s.config.ignore_paths, s.config.zoom), (vec!["Private".to_string(), "Work".into()], 2.0));
+    let s = Config::from_json(r#"{"ignorePaths": "Private", "ignorePaths": []}"#).unwrap();
+    assert_eq!(s.config.ignore_paths, ["Private"]);
+    assert!(Config::from_json("{} x").is_err() && Config::from_json("").is_err());
+    assert!(matches!(Config::from_json("[]"), Err(ConfigError::NotObject)));
+}
+
+#[test]
+fn a_misspelled_setting_is_reported() {
+    let s = file(json!({ "ignorepaths": ["Private"], "Zoom": 2, "zoom": 1, "_note": "mine" }));
+    assert_eq!(s.issues.len(), 1);
+    assert!(s.issues[0].message.ends_with("written ignorePaths"), "{}", s.issues[0].message);
+}
+
+#[test]
+fn a_broken_file_still_says_what_to_hide() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    for (text, want) in [
+        (r#"{"ignorePaths": ["Private", "a \"b\" ]",], "zoom": 2,}"#, vec!["Private", "a \"b\" ]"]),
+        ("{\n // mine\n \"ignorePaths\" : [ // two\n \"Private\", \"Work\" ]}", vec!["Private", "Work"]),
+        (r##"{"ignorePaths": ["Private", "accent": "#112233"}"##, vec!["Private"]),
+        (r#"{"ignorePaths": "Private" "zoom": 2}"#, vec!["Private"]),
+        (r#"{"ignorePaths": ["Private", "Wo"#, vec!["Private"]),
+        (r#"{"zoom": 2,}"#, vec![]),
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let (c, kept) = save_vault(&path, &Config::new_install(), "/v").unwrap();
+        assert_eq!(c.ignore_paths, want, "{text}");
+        assert!(kept.is_some());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_config_stays_a_link() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("dotfiles")).unwrap();
+    let (real, path) = (dir.path().join("dotfiles/nb.json"), dir.path().join("config.json"));
+    std::fs::write(&real, r#"{"zoom": 2}"#).unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let _w = watch(&path, load(&path).unwrap().config, move |c| tx.send(c).unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    save(&path, &Config { zoom: 3.0, ..Config::default() }).unwrap();
+    assert!(path.is_symlink());
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("the change is noticed").zoom, 3.0);
+    assert_eq!(load(&real).unwrap().config.zoom, 3.0);
 }
 
 #[test]

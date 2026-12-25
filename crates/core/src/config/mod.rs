@@ -330,9 +330,7 @@ impl Config {
 
     /// Parses a whole `config.json`, dropping invalid values (see [`sanitize_file`]).
     pub fn from_json(text: &str) -> Result<Sanitized, ConfigError> {
-        // Some editors start the file with a byte order mark.
-        let text = text.trim_start_matches('\u{feff}');
-        sanitize_file(&serde_json::from_str(text).map_err(ConfigError::Json)?)
+        sanitize_file(&store::parse_text(text).map_err(ConfigError::Json)?)
     }
 
     /// Applies a settings-UI update. All or nothing: an unknown or invalid key leaves
