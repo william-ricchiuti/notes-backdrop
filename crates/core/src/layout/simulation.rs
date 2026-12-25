@@ -192,6 +192,11 @@ impl Simulation {
         self.mobile = Some(mobile);
     }
 
+    /// The nodes that may move, or `None` when all may.
+    pub(super) fn mobile(&self) -> Option<&[bool]> {
+        self.mobile.as_deref()
+    }
+
     fn is_mobile(&self, i: usize) -> bool {
         self.mobile.as_ref().is_none_or(|m| m[i])
     }

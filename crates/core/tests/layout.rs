@@ -127,6 +127,95 @@ fn notes(n: usize) -> Graph {
     g
 }
 
+fn add_linked(g: &mut Graph, id: &str, to: &str) {
+    g.nodes.push(Node { id: id.into(), ..Default::default() });
+    g.links.push(Link { source: to.into(), target: id.into() });
+}
+
+fn spawn(o: LayoutOptions, cache: Option<&Path>, every_ms: u64) -> (LayoutEngine, mpsc::Receiver<LayoutFrame>) {
+    let (tx, rx) = mpsc::channel();
+    let engine = LayoutEngine::spawn(o, cache.map(Path::to_path_buf), Duration::from_millis(every_ms), move |f| {
+        let _ = tx.send(f);
+    })
+    .expect("spawn layout thread");
+    (engine, rx)
+}
+
+/// The settled frame of the `generation`th graph sent.
+fn settled_generation(rx: &mpsc::Receiver<LayoutFrame>, generation: u64) -> LayoutFrame {
+    loop {
+        let f = settled_frame(rx).0;
+        if f.generation == generation {
+            return f;
+        }
+    }
+}
+
+/// How far each note in both frames moved, least first.
+fn moves(before: &LayoutFrame, after: &LayoutFrame) -> Vec<f32> {
+    let after = by_id(after);
+    let mut out: Vec<f32> = by_id(before).iter().filter_map(|(id, p)| after.get(id).map(|q| (p[0] - q[0]).hypot(p[1] - q[1]))).collect();
+    out.sort_by(f32::total_cmp);
+    out
+}
+
+/// Root mean square distance from the middle: how far the layout has spread.
+fn spread(f: &LayoutFrame) -> f32 {
+    (f.positions.iter().map(|p| p[0] * p[0] + p[1] * p[1]).sum::<f32>() / f.positions.len() as f32).sqrt()
+}
+
+/// Sends `next` while the first layout of `first` is under way; returns its settled frame.
+fn interrupted(first: &Graph, next: Graph, cache: Option<&Path>) -> LayoutFrame {
+    let (engine, rx) = spawn(opts(), cache, 0);
+    engine.set_graph(first.clone());
+    let mut seen = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+    while seen.alpha > 0.8 {
+        seen = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+    }
+    assert!(!seen.settled, "the first layout was over before it could be interrupted");
+    engine.set_graph(next);
+    settled_generation(&rx, 2)
+}
+
+#[test]
+fn a_save_during_the_first_layout_does_not_stop_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("layout.json");
+    let g = notes(1500);
+    let (engine, rx) = spawn(opts(), None, 0);
+    engine.set_graph(g.clone());
+    let (whole, ..) = settled_frame(&rx);
+
+    // The same notes and links, one saved again: the layout ends as if nothing happened.
+    let mut saved = g.clone();
+    saved.nodes[7].mtime = Some(1.75e12);
+    let f = interrupted(&g, saved, Some(&cache));
+    assert!(whole.positions == f.positions, "a save changed where the first layout ends");
+    assert!(cache.exists(), "the finished layout was not saved");
+
+    // A link added: everything keeps moving, not only the two notes it joins.
+    let mut linked = g.clone();
+    linked.links.push(Link { source: "N3".into(), target: "N900".into() });
+    let f = interrupted(&g, linked, None);
+    let (want, got) = (spread(&whole), spread(&f));
+    assert!((got / want - 1.0).abs() < 0.05, "spread {got} after an interruption, {want} without");
+}
+
+#[test]
+fn back_to_back_edits_settle_around_the_edits() {
+    let mut g = notes(1500);
+    let (engine, rx) = spawn(opts(), None, 0);
+    engine.set_graph(g.clone());
+    let (before, ..) = settled_frame(&rx);
+    add_linked(&mut g, "A", "N5");
+    engine.set_graph(g.clone());
+    add_linked(&mut g, "B", "N9");
+    engine.set_graph(g);
+    let after = settled_generation(&rx, 3);
+    let moved = moves(&before, &after);
+    assert_eq!(moved[moved.len() * 9 / 10], 0.0, "notes away from the edits moved");
+}
+
 #[test]
 fn a_dead_layout_thread_is_noticed() {
     let engine = LayoutEngine::spawn(opts(), None, Duration::ZERO, |_| panic!("test: the layout thread dies")).expect("spawn layout thread");

@@ -31,14 +31,13 @@ impl PositionCache {
     }
 
     /// Writes atomically (temp file + rename) so a crash never leaves half a file.
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+    pub fn save(mut self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
         let tmp: PathBuf = path.with_extension("tmp");
-        let mut out = self.clone();
-        out.version = VERSION;
-        fs::write(&tmp, serde_json::to_vec(&out).map_err(std::io::Error::other)?)?;
+        self.version = VERSION;
+        fs::write(&tmp, serde_json::to_vec(&self).map_err(std::io::Error::other)?)?;
         fs::rename(tmp, path)
     }
 }
