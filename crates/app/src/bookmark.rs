@@ -70,6 +70,10 @@ pub enum AccessError {
     NoAccess(String),
 }
 
+/// `NSFileReadNoPermissionError` and `NSFileReadCorruptFileError`.
+const NO_PERMISSION: isize = 257;
+const CORRUPT: isize = 259;
+
 /// Resolves the bookmark in `file` and starts accessing it, if it still points at `want`.
 /// A stale bookmark (the folder was moved and back, or the volume renamed) is renewed.
 pub fn open(file: &Path, want: &Path) -> Result<Access, AccessError> {
@@ -84,7 +88,12 @@ pub fn open(file: &Path, want: &Path) -> Result<Access, AccessError> {
             &mut stale,
         )
     }
-    .map_err(|e| AccessError::NotFound(format!("bookmark doesn't resolve: {}", e.localizedDescription())))?;
+    .map_err(|e| {
+        let why = format!("bookmark doesn't resolve: {} ({})", e.localizedDescription(), e.code());
+        // The folder is there, or macOS can't use the bookmark itself (damaged, or made by a
+        // differently signed app): waiting for a drive won't help, picking the folder will.
+        if want.is_dir() || matches!(e.code(), NO_PERMISSION | CORRUPT) { AccessError::NoAccess(why) } else { AccessError::NotFound(why) }
+    })?;
     let got = url.to_file_path().ok_or_else(|| AccessError::NoAccess("bookmark isn't a file URL".into()))?;
     if !same_dir(&got, want) {
         return Err(AccessError::NoAccess(format!("bookmark is for {}, not {}", got.display(), want.display())));
@@ -134,6 +143,14 @@ mod tests {
     #[test]
     fn missing_bookmark_is_an_error() {
         assert!(matches!(open(Path::new("/nonexistent/vault.bookmark"), Path::new("/v")), Err(AccessError::NoAccess(_))));
+    }
+
+    #[test]
+    fn a_damaged_bookmark_asks_for_the_folder_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = file_for(&dir.path().join("config.json"));
+        std::fs::write(&file, "not a bookmark").unwrap();
+        assert!(matches!(open(&file, dir.path()), Err(AccessError::NoAccess(_))));
     }
 
     #[test]
