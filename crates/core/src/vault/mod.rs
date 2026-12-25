@@ -62,6 +62,8 @@ pub struct Vault {
     root: PathBuf,
     /// `opts.kind` is always resolved (never `Auto`).
     opts: VaultOptions,
+    /// `opts.ignore_paths`, ready to compare: a batch may ask about every file.
+    ignore: scan::IgnoreList,
     /// Why `opts.kind` was chosen: "set in settings" or what detection found.
     reason: String,
     guard: Guard,
@@ -101,7 +103,9 @@ impl Vault {
             parse_all(opts.kind, &root, &walk.files).into_iter().map(|e| (e.path.clone(), e)).collect();
         let mut hidden = hidden::HiddenNames::default();
         hidden.add(&root, walk.ignored, opts.kind, &guard);
+        hidden.changed();
         Vault {
+            ignore: scan::IgnoreList::new(&root, &opts.ignore_paths),
             root,
             opts,
             reason,
@@ -156,7 +160,7 @@ impl Vault {
         if self.opts.size_by_file && self.opts.kind != SourceKind::Folder {
             apply_size_weights(&mut graph, self.entries.values());
         }
-        self.hidden.remove_from(&mut graph, &self.root, &self.opts.ignore_paths);
+        self.hidden.remove_from(&mut graph, &self.root, &self.ignore);
         graph.capped = self.capped;
         graph
     }
@@ -169,7 +173,7 @@ impl Vault {
         };
         wanted_name
             && !has_hidden_segment(&self.root, path)
-            && !is_ignored(&self.root, path, &self.opts.ignore_paths)
+            && !self.ignore.hides(&self.root, path)
             && (!kind.guarded() || !scan::guard_skips(&self.root, path, &self.guard))
     }
 
@@ -181,7 +185,7 @@ impl Vault {
     /// Whether nothing in the folder `dir` below the root is ever held.
     fn left_out(&self, dir: &Path) -> bool {
         has_hidden_segment(&self.root, dir)
-            || is_ignored(&self.root, dir, &self.opts.ignore_paths)
+            || self.ignore.hides(&self.root, dir)
             || (self.opts.kind.guarded() && scan::guard_skips(&self.root, dir, &self.guard))
     }
 
@@ -199,7 +203,7 @@ impl Vault {
         if paths.contains(&self.root) {
             return self.rescan();
         }
-        let mut changed = self.note_hidden(paths);
+        let mut changed = false;
         let mut reparse: Vec<PathBuf> = Vec::new();
         // Folders and vanished paths: everything held at or under them is dropped, then
         // the folders are read again.
@@ -219,7 +223,7 @@ impl Vault {
                     folder_event = true;
                     stale.insert(path);
                     if !self.left_out(path) {
-                        dirs.push(path);
+                        dirs.push(path.as_path());
                     }
                 }
                 Ok(meta) if meta.is_file() => {
@@ -245,16 +249,25 @@ impl Vault {
         if folder_event {
             dropped.extend(self.prune_missing());
         }
+        self.hidden.forget(&self.root, &stale, folder_event, self.opts.kind);
+        self.note_hidden(paths);
 
         let mut full = false;
-        // The outermost folders: a walk covers the ones inside.
-        for dir in dirs.iter().filter(|d| !d.ancestors().skip(1).any(|a| stale.contains(a))) {
-            let already = self.entries.len() + reparse.len();
+        // The outermost folders: a walk covers the ones inside, and the files there.
+        dirs.retain(|d| !d.ancestors().skip(1).any(|a| stale.contains(a)));
+        let walked: HashSet<&Path> = dirs.iter().copied().collect();
+        reparse.retain(|p| !p.ancestors().any(|a| walked.contains(a)));
+        // Files we hold already don't count twice against the cap.
+        let mut held = self.entries.len() + reparse.iter().filter(|p| !self.entries.contains_key(*p)).count();
+        for dir in dirs {
+            let already = held;
             let walk = scan::collect_files(&self.root, dir, &self.opts.ignore_paths, self.opts.kind, &self.guard, already);
             full |= walk.capped;
-            changed |= self.hidden.add(&self.root, walk.ignored, self.opts.kind, &self.guard);
+            self.hidden.add(&self.root, walk.ignored, self.opts.kind, &self.guard);
+            held += walk.files.len();
             reparse.extend(walk.files);
         }
+        changed |= self.hidden.changed();
         reparse.sort_unstable();
         reparse.dedup();
 
@@ -264,17 +277,13 @@ impl Vault {
             changed |= self.entries.remove(&path).is_some();
         }
         for entry in fresh {
+            // A file past the cap: left out, as the full walk would.
+            if !self.entries.contains_key(&entry.path) && !self.room() {
+                full = true;
+                continue;
+            }
             let was = dropped.remove(&entry.path);
-            let differs = match was.as_ref().or_else(|| self.entries.get(&entry.path)) {
-                Some(prev) => *prev != entry,
-                // A new file past the cap: left out, as the full walk would.
-                None if !self.room() => {
-                    full = true;
-                    continue;
-                }
-                None => true,
-            };
-            changed |= differs;
+            changed |= was.as_ref().or_else(|| self.entries.get(&entry.path)).is_none_or(|prev| *prev != entry);
             self.entries.insert(entry.path.clone(), entry);
         }
         self.keep_evicted(&mut dropped);
@@ -315,18 +324,19 @@ impl Vault {
     }
 
     /// Learns the names of ignored notes among `paths`: a note made in a hidden folder may
-    /// be what an unresolved link on screen points at. Returns true when a name is new.
-    fn note_hidden(&mut self, paths: &[PathBuf]) -> bool {
-        let patterns = &self.opts.ignore_paths;
-        if patterns.is_empty() {
-            return false;
+    /// be what an unresolved link on screen points at.
+    fn note_hidden(&mut self, paths: &[PathBuf]) {
+        if self.ignore.is_empty() {
+            return;
         }
+        let kind = self.opts.kind;
         let ignored = paths
             .iter()
-            .filter(|p| relative(&self.root, p).is_some() && !has_hidden_segment(&self.root, p) && is_ignored(&self.root, p, patterns))
+            .filter(|p| relative(&self.root, p).is_some() && !has_hidden_segment(&self.root, p) && self.ignore.hides(&self.root, p))
+            .filter(|p| !kind.guarded() || !scan::guard_skips(&self.root, p, &self.guard))
             .cloned()
             .collect();
-        self.hidden.add(&self.root, ignored, self.opts.kind, &self.guard)
+        self.hidden.add(&self.root, ignored, kind, &self.guard);
     }
 
     /// Takes back those of `dropped` that are still there but only in iCloud: a walk
@@ -424,5 +434,7 @@ fn apply_size_weights<'a>(graph: &mut Graph, entries: impl IntoIterator<Item = &
     }
 }
 
+#[cfg(test)]
+mod fuzz;
 #[cfg(test)]
 mod tests;

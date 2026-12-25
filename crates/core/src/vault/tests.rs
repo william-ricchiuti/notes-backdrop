@@ -515,3 +515,65 @@ fn renaming_only_the_capitals_does_not_double_notes() {
     names.sort();
     assert_eq!(names, [at("Ideas/one.md"), at("Todo.md")]);
 }
+
+#[test]
+fn a_hidden_note_that_is_deleted_or_moved_out_no_longer_hides_links() {
+    for kind in [SourceKind::Obsidian, SourceKind::Notes, SourceKind::Logseq] {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        note(root, "pages/hub.md", "[[Diary]] [[Plan]]");
+        note(root, "pages/Private/Diary.md", "x");
+        note(root, "pages/Private/Old/Plan.md", "x");
+        note(root, "pages/Private/Older/Plan.md", "x");
+        let mut v = Vault::scan(root, hiding(kind, "Private"));
+        assert_eq!(ids(&v.graph()), ["hub"], "{kind:?}");
+        fs::remove_file(root.join("pages/Private/Diary.md")).unwrap();
+        assert!(v.refresh_paths(&[root.join("pages/Private/Diary.md")]));
+        assert_eq!(ids(&v.graph()), ["Diary", "hub"], "{kind:?}");
+        // The other hidden note of that name still hides it.
+        fs::remove_dir_all(root.join("pages/Private/Older")).unwrap();
+        v.refresh_paths(&[root.join("pages/Private/Older/Plan.md"), root.join("pages/Private/Older")]);
+        assert_eq!(ids(&v.graph()), ["Diary", "hub"], "{kind:?}");
+        // Moved out, reported by the new name only.
+        fs::rename(root.join("pages/Private/Old"), root.join("pages/Now")).unwrap();
+        assert!(v.refresh_paths(&[root.join("pages/Now")]));
+        let g = v.graph();
+        assert_eq!(ids(&g), ["Diary", "Plan", "hub"], "{kind:?}");
+        assert!(g.nodes.iter().any(|n| n.id == "Plan" && !n.ghost), "{kind:?}");
+    }
+}
+
+#[test]
+fn many_edits_at_once_do_not_count_twice_against_the_cap() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path();
+    for i in 0..60 {
+        note(root, &format!("a/{i}.md"), "x");
+    }
+    let mut v = Vault::scan_with(root, opts(SourceKind::Notes), Guard::with_cap(100));
+    // A sync that touches every note and brings a folder: 70 notes, not 130.
+    let mut events: Vec<PathBuf> = (0..60).map(|i| root.join(format!("a/{i}.md"))).collect();
+    for i in 0..10 {
+        note(root, &format!("b/{i}.md"), "x");
+    }
+    events.push(root.join("b"));
+    v.refresh_paths(&events);
+    assert_eq!((v.len(), v.capped()), (70, false));
+}
+
+#[test]
+fn a_huge_note_does_not_hold_up_the_rest() {
+    let tags: String = (0..60_000).map(|i| format!("#t{i} ")).collect();
+    let links: String = (0..60_000).map(|i| format!("[[n{i}]] ")).collect();
+    let ticks: String = (1..1500).map(|n| "`".repeat(n) + " ").collect();
+    for kind in [SourceKind::Obsidian, SourceKind::Logseq] {
+        for (text, nodes) in [(&tags, 1), (&links, 60_001), (&ticks, 1)] {
+            let d = tempfile::tempdir().unwrap();
+            note(d.path(), "pages/n.md", text);
+            let start = std::time::Instant::now();
+            let g = Vault::scan(d.path(), opts(kind)).graph();
+            assert!(g.nodes.len() >= nodes);
+            assert!(start.elapsed().as_secs() < 5, "{kind:?}: {:?}", start.elapsed());
+        }
+    }
+}

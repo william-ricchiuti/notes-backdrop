@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashSet as HashSet;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use super::formats::page_names;
 use super::graph::Graph;
@@ -13,21 +13,40 @@ use super::guard::Guard;
 use super::kind::{SourceKind, note_stem};
 use super::scan::{IgnoreList, fold, relative};
 
-/// Every name a link can reach a hidden note by: each ending of its path ("sam",
-/// "letters/sam", "private/letters/sam"), folded, with and without the extension.
+/// Every name a link can reach the file `key` (a folded path below the root) by: each
+/// ending of its path ("sam", "letters/sam", "private/letters/sam"), folded, with and
+/// without the extension.
+fn names_of(key: &str, kind: SourceKind) -> HashSet<String> {
+    let mut names = HashSet::default();
+    if kind == SourceKind::Logseq {
+        let file = key.rsplit('/').next().unwrap_or(key);
+        names.extend(page_names(note_stem(file)).iter().map(|n| fold(n)));
+    }
+    // With the extension too: [[Budget.xlsx]] is a link like any other.
+    for whole in [note_stem(key), key] {
+        names.insert(whole.to_string());
+        names.extend(whole.match_indices('/').map(|(i, _)| whole[i + 1..].to_string()));
+    }
+    names
+}
+
+/// The names of the hidden notes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct HiddenNames {
-    endings: HashSet<String>,
+    /// The hidden files by folded path below the root, so that two spellings are one file.
+    files: HashMap<String, PathBuf>,
+    /// How many of them each name leads to.
+    names: HashMap<String, u32>,
+    /// Names that came or went since the last [`changed`](Self::changed).
+    touched: HashSet<String>,
 }
 
 impl HiddenNames {
-    /// Adds the files at or below `ignored` (paths the walk left out). Returns true when
-    /// a name is new.
-    pub fn add(&mut self, root: &Path, ignored: Vec<PathBuf>, kind: SourceKind, guard: &Guard) -> bool {
-        let before = self.endings.len();
+    /// Adds the files at or below `ignored` (paths the walk left out).
+    pub fn add(&mut self, root: &Path, ignored: Vec<PathBuf>, kind: SourceKind, guard: &Guard) {
         // Files on their own (folder mode) have no links between them.
         if kind == SourceKind::Folder {
-            return false;
+            return;
         }
         let mut stack = ignored;
         let mut visited = 0usize;
@@ -47,44 +66,78 @@ impl HiddenNames {
                 if !skip && let Ok(read) = fs::read_dir(&path) {
                     stack.extend(read.flatten().map(|e| e.path()));
                 }
-            } else if meta.is_file() {
-                self.add_file(root, &path, name, kind);
-            }
-        }
-        self.endings.len() != before
-    }
-
-    fn add_file(&mut self, root: &Path, path: &Path, name: &str, kind: SourceKind) {
-        if kind == SourceKind::Logseq {
-            self.endings.extend(page_names(note_stem(name)).iter().map(|n| fold(n)));
-        }
-        let Some(rel) = relative(root, path) else { return };
-        let key = fold(&rel);
-        // With the extension too: [[Budget.xlsx]] is a link like any other.
-        for mut rest in [note_stem(&key), key.as_str()] {
-            while self.endings.insert(rest.to_string())
-                && let Some((_, tail)) = rest.split_once('/')
+            } else if meta.is_file()
+                && let Some(rel) = relative(root, &path)
             {
-                rest = tail;
+                let key = fold(&rel);
+                if self.files.insert(key.clone(), path).is_none() {
+                    for name in names_of(&key, kind) {
+                        let n = self.names.entry(name.clone()).or_default();
+                        *n += 1;
+                        if *n == 1 {
+                            self.toggle(name);
+                        }
+                    }
+                }
             }
         }
     }
 
+    /// Forgets the files at or below any of `stale`, and with `sweep` those whose folder is
+    /// gone (a moved folder may be reported by its new name only).
+    pub fn forget(&mut self, root: &Path, stale: &std::collections::HashSet<&Path>, sweep: bool, kind: SourceKind) {
+        if self.files.is_empty() || (stale.is_empty() && !sweep) {
+            return;
+        }
+        let stale: HashSet<String> = stale.iter().filter_map(|p| relative(root, p)).map(|rel| fold(&rel)).collect();
+        let folders: HashSet<&Path> =
+            if sweep { self.files.values().filter_map(|p| p.parent()).collect() } else { HashSet::default() };
+        let missing: HashSet<PathBuf> = folders.into_iter().filter(|d| !d.is_dir()).map(Path::to_path_buf).collect();
+        let gone = |key: &str, path: &Path| {
+            stale.contains(key)
+                || key.match_indices('/').any(|(i, _)| stale.contains(&key[..i]))
+                || path.parent().is_some_and(|d| missing.contains(d))
+        };
+        let gone: Vec<String> = self.files.iter().filter(|(k, p)| gone(k, p)).map(|(k, _)| k.clone()).collect();
+        for key in gone {
+            self.files.remove(&key);
+            for name in names_of(&key, kind) {
+                if let Some(n) = self.names.get_mut(&name) {
+                    *n -= 1;
+                    if *n == 0 {
+                        self.names.remove(&name);
+                        self.toggle(name);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Notes that `name` came or went; back where it was, it is no change.
+    fn toggle(&mut self, name: String) {
+        if !self.touched.remove(&name) {
+            self.touched.insert(name);
+        }
+    }
+
+    /// Whether the set of names is another one than at the last call.
+    pub fn changed(&mut self) -> bool {
+        !std::mem::take(&mut self.touched).is_empty()
+    }
     /// Whether an unresolved link called `target` names a hidden note.
     fn hides(&self, root: &Path, target: &str, ignore: &IgnoreList) -> bool {
         let target = target.trim_start_matches(['.', '/']);
         // A path into an ignored folder names something hidden even when no note is there.
-        self.endings.contains(&fold(target)) || (target.contains('/') && ignore.hides(root, &root.join(target)))
+        self.names.contains_key(&fold(target)) || (target.contains('/') && ignore.hides(root, &root.join(target)))
     }
 
     /// Takes the unresolved links that name a hidden note out of `graph`.
-    pub fn remove_from(&self, graph: &mut Graph, root: &Path, patterns: &[String]) {
-        if patterns.is_empty() {
+    pub fn remove_from(&self, graph: &mut Graph, root: &Path, ignore: &IgnoreList) {
+        if ignore.is_empty() {
             return;
         }
-        let ignore = IgnoreList::new(root, patterns);
         let hidden: HashSet<String> =
-            graph.nodes.iter().filter(|n| n.ghost && self.hides(root, &n.id, &ignore)).map(|n| n.id.clone()).collect();
+            graph.nodes.iter().filter(|n| n.ghost && self.hides(root, &n.id, ignore)).map(|n| n.id.clone()).collect();
         if !hidden.is_empty() {
             graph.nodes.retain(|n| !(n.ghost && hidden.contains(&n.id)));
             graph.links.retain(|l| !hidden.contains(&l.source) && !hidden.contains(&l.target));
