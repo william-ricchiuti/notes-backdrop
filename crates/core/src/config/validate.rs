@@ -146,6 +146,11 @@ const DROPPED: &[(&str, Rule)] = &[("refreshMs", Int(1000, 60_000)), ("fastHash"
 /// rejects it as unknown).
 const PORT: Rule = Int(1, 65_535);
 
+/// Whether [`Config`] has this key (the web-only and unknown ones it doesn't).
+pub(super) fn keeps(key: &str) -> bool {
+    key == "vaultPath" || rule(key).is_some_and(|(_, keep)| keep)
+}
+
 fn rule(key: &str) -> Option<(Rule, bool)> {
     let find = |t: &[(&str, Rule)]| t.iter().find(|(k, _)| *k == key).map(|(_, r)| *r);
     find(RULES).map(|r| (r, true)).or_else(|| find(DROPPED).map(|r| (r, false)))
@@ -153,7 +158,8 @@ fn rule(key: &str) -> Option<(Rule, bool)> {
 
 /// Like `sanitizePersistedConfig`, but forgiving: an invalid key is dropped (and
 /// reported) instead of rejecting the whole file, so one bad hand edit doesn't cost every
-/// other setting. Unknown keys are ignored, as on the web.
+/// other setting. The same goes for the entries of `ignorePaths` and `tagColors`: the good
+/// ones stay. Unknown keys are ignored, as on the web.
 pub fn sanitize_file(raw: &Value) -> Result<Sanitized, ConfigError> {
     let obj = raw.as_object().ok_or(ConfigError::NotObject)?;
     let mut clean = Map::new();
@@ -172,6 +178,16 @@ pub fn sanitize_file(raw: &Value) -> Result<Sanitized, ConfigError> {
             },
             "port" => check(PORT, value, key).map(drop),
             _ => match rule(key) {
+                Some((IgnorePaths, _)) => {
+                    let (good, bad) = usable_paths(value);
+                    clean.insert(key.clone(), good);
+                    bad
+                }
+                Some((TagColors, _)) => {
+                    let (good, bad) = usable_colors(value);
+                    clean.insert(key.clone(), good);
+                    bad
+                }
                 Some((r, keep)) => check(r, value, key).map(|v| {
                     if keep {
                         clean.insert(key.clone(), v);
@@ -283,6 +299,33 @@ fn ignore_paths(v: &Value, key: &str) -> Result<Value, String> {
         }
     }
     Ok(v.clone())
+}
+
+/// The usable entries of an `ignorePaths`, and what was wrong with the rest. A single
+/// string counts as a list of one: it is a folder the user wants hidden.
+fn usable_paths(v: &Value) -> (Value, Result<(), String>) {
+    let verdict = ignore_paths(v, "ignorePaths").map(drop);
+    let good = match v {
+        Value::String(_) => vec![v.clone()],
+        Value::Array(list) => list.clone(),
+        _ => Vec::new(),
+    };
+    let good = good.into_iter().filter(|p| p.as_str().is_some_and(|s| !js_trim(s).is_empty())).collect();
+    (Value::Array(good), verdict)
+}
+
+/// The usable entries of a `tagColors`, and what was wrong with the rest.
+fn usable_colors(v: &Value) -> (Value, Result<(), String>) {
+    let Some(map) = v.as_object() else { return (Value::Object(Map::new()), tag_colors(v).map(drop)) };
+    let mut good = Map::new();
+    let mut bad = Vec::new();
+    for (tag, color) in map {
+        match tag_colors(&serde_json::json!({ tag: color })) {
+            Ok(_) => drop(good.insert(tag.clone(), color.clone())),
+            Err(e) => bad.push(e),
+        }
+    }
+    (Value::Object(good), if bad.is_empty() { Ok(()) } else { Err(bad.join("; ")) })
 }
 
 fn tag_colors(v: &Value) -> Result<Value, String> {

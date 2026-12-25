@@ -19,7 +19,9 @@ use serde_json::Value;
 use crate::layout::{LayoutKind, LayoutOptions};
 use crate::vault::{GraphOptions, SourceKind, VaultOptions};
 
-pub use store::{APP_DIR, default_path, import_legacy, load, save};
+pub use store::{
+    APP_DIR, default_path, import_legacy, load, read_presets, save, save_set, save_vault, vault_dir, write_atomic,
+};
 pub use validate::{NODE_SIZES, SOURCE_KINDS, THEMES, is_hex_color, sanitize_file, sanitize_patch};
 pub use watch::{ConfigWatcher, DEBOUNCE, watch};
 
@@ -264,11 +266,11 @@ impl Default for Rotate {
     }
 }
 
-/// A config plus the keys that were dropped on the way in.
+/// A config plus what was dropped on the way in.
 #[derive(Debug, Clone)]
 pub struct Sanitized {
     pub config: Config,
-    /// Invalid keys that were left out. Empty means the web version would have accepted
+    /// Invalid keys, or invalid entries of a list, that were left out: one issue a key. Empty means the web version would have accepted
     /// the file as it is.
     pub issues: Vec<Issue>,
 }
@@ -318,8 +320,15 @@ impl std::error::Error for ConfigError {
 }
 
 impl Config {
-    /// Parses a whole `config.json`, dropping invalid keys (see [`sanitize_file`]).
+    /// What a new install starts with: the defaults, but still (motion is opt-in).
+    pub fn new_install() -> Self {
+        Config { motion_mode: MotionMode::Still, ..Config::default() }
+    }
+
+    /// Parses a whole `config.json`, dropping invalid values (see [`sanitize_file`]).
     pub fn from_json(text: &str) -> Result<Sanitized, ConfigError> {
+        // Some editors start the file with a byte order mark.
+        let text = text.trim_start_matches('\u{feff}');
         sanitize_file(&serde_json::from_str(text).map_err(ConfigError::Json)?)
     }
 

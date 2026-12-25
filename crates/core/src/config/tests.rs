@@ -184,7 +184,7 @@ fn load_save_and_import() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested/config.json");
     let first = load(&path).unwrap();
-    assert_eq!(first.config, Config::default());
+    assert_eq!(first.config, Config::new_install());
     assert!(import_legacy(&path).unwrap_err().is_not_found());
 
     let mut c = Config { vault_path: Some("/Users/me/Vault".into()), ..Config::default() };
@@ -278,4 +278,109 @@ fn app_keys_are_native_and_omitted_while_off() {
 
     assert!(!patch_ok(json!({ "showInDock": "yes" })));
     assert!(!patch_ok(json!({ "hideMenuBarIcon": 1 })));
+}
+
+#[test]
+fn a_new_install_is_still_whatever_is_saved_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let running = load(&path).unwrap().config;
+    assert_eq!(running.motion_mode, MotionMode::Still);
+    // Settings or the config file opened before a folder is picked writes the file first.
+    save(&path, &running).unwrap();
+    let (c, kept) = save_vault(&path, &running, "/Notes").unwrap();
+    assert_eq!((c.motion_mode, c.vault_path.as_deref(), kept), (MotionMode::Still, Some("/Notes"), None));
+    assert_eq!(load(&path).unwrap().config, c);
+}
+
+#[test]
+fn picking_a_folder_keeps_a_broken_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let broken = r##"{"ignorePaths": ["Private"], "accent": "#123456",}"##;
+    std::fs::write(&path, broken).unwrap();
+    assert!(load(&path).is_err());
+    let (c, kept) = save_vault(&path, &Config::new_install(), "/Notes").unwrap();
+    let kept = kept.expect("a copy of the broken file");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), broken);
+    assert_eq!(load(&path).unwrap().config, c);
+    // A second broken file in the same second doesn't replace the first copy.
+    std::fs::write(&path, "{ again").unwrap();
+    let (_, second) = save_vault(&path, &c, "/Notes").unwrap();
+    assert_ne!(second.as_ref(), Some(&kept));
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), broken);
+}
+
+#[test]
+fn picking_a_folder_keeps_the_files_other_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, "\u{feff}{\"zoom\": 2, \"ignorePaths\": [\"Private\"]}").unwrap();
+    let (c, _) = save_vault(&path, &Config::new_install(), "/Notes").unwrap();
+    assert_eq!((c.zoom, c.ignore_paths), (2.0, vec!["Private".to_string()]));
+}
+
+#[test]
+fn one_bad_entry_costs_only_itself() {
+    let s = file(json!({ "ignorePaths": ["Private", "", 3, "a/b"], "tagColors": { "a": "#112233", "b": "#fff", "c": "#445566" } }));
+    assert_eq!(s.config.ignore_paths, ["Private", "a/b"]);
+    assert_eq!(s.config.tag_colors.len(), 2);
+    assert_eq!(s.issues.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["ignorePaths", "tagColors"]);
+    assert!(s.issues[1].message.contains("tagColors.b"), "{}", s.issues[1].message);
+    let s = file(json!({ "ignorePaths": "Private" }));
+    assert_eq!((s.config.ignore_paths, s.issues.len()), (vec!["Private".to_string()], 1));
+}
+
+#[test]
+fn saving_keeps_what_the_config_cant_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let on_disk = || serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let raw = json!({
+        "vaultPath": "/v", "accent": "purple", "grain": true, "futureKey": { "x": 1 }, "refreshMs": 2000,
+        "sourceKind": "folder", "ignorePaths": ["Private", 3], "tagColors": { "a": "#112233", "b": "#fff" }
+    });
+    std::fs::write(&path, raw.to_string()).unwrap();
+
+    let mut c = load(&path).unwrap().config;
+    let set = c.apply_patch(&json!({ "grain": false })).unwrap();
+    save_set(&path, &c, &set).unwrap();
+    let now = on_disk();
+    assert_eq!(now["grain"], false);
+    for k in ["accent", "futureKey", "refreshMs", "sourceKind", "ignorePaths", "tagColors"] {
+        assert_eq!(now[k], raw[k], "{k}");
+    }
+
+    // Setting them replaces them; a bad tag colour stays until its own tag is set.
+    let set = c
+        .apply_patch(&json!({ "accent": "#7c5cff", "sourceKind": "auto", "ignorePaths": [], "tagColors": { "c": "#000000" } }))
+        .unwrap();
+    save_set(&path, &c, &set).unwrap();
+    let now = on_disk();
+    assert_eq!((&now["accent"], &now["ignorePaths"]), (&json!("#7c5cff"), &json!([])));
+    assert!(now.get("sourceKind").is_none());
+    assert_eq!(now["tagColors"], json!({ "b": "#fff", "c": "#000000" }));
+    assert_eq!(load(&path).unwrap().config, c);
+}
+
+#[test]
+fn damaged_presets_are_an_error_not_an_empty_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("custom-presets.json");
+    assert!(read_presets(&path).unwrap().is_empty());
+    std::fs::write(&path, r#"[{"name":"A"},]"#).unwrap();
+    assert!(read_presets(&path).is_err());
+    std::fs::write(&path, r#"{"name":"A"}"#).unwrap();
+    assert!(read_presets(&path).is_err());
+    std::fs::write(&path, r#"[null, {"name":"A"}, 3]"#).unwrap();
+    assert_eq!(read_presets(&path).unwrap(), [json!({ "name": "A" })]);
+}
+
+#[test]
+fn home_in_a_typed_path() {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+    assert_eq!(vault_dir("~/Notes"), home.join("Notes"));
+    assert_eq!(vault_dir("~"), home);
+    assert_eq!(vault_dir("~other/x"), std::path::Path::new("~other/x"));
+    assert_eq!(vault_dir("/v/~"), std::path::Path::new("/v/~"));
 }
