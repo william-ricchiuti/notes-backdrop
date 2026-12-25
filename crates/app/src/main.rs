@@ -349,6 +349,9 @@ struct Screen {
     ns_window: Option<Retained<NSWindow>>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
+    /// Drawn pixels per window pixel: 1, or less on a display bigger than the GPU's
+    /// largest texture ([`Gpu::drawable`]).
+    drawn: f32,
     renderer: WallpaperRenderer,
     /// Glow in its own layer, so Core Animation can breathe it without frames.
     overlay: Option<GlowOverlay>,
@@ -379,7 +382,8 @@ impl Screen {
 
     /// Matches the surface and overlays to a new window size (pixels).
     fn resize(&mut self, gpu: &Gpu, size: PhysicalSize<u32>) {
-        let (w, h) = (size.width.max(1), size.height.max(1));
+        let ([w, h], drawn) = gpu.drawable([size.width, size.height]);
+        self.drawn = drawn;
         if (w, h) != (self.config.width, self.config.height) {
             self.config.width = w;
             self.config.height = h;
@@ -400,10 +404,15 @@ impl Screen {
         self.frame_dirty = true;
     }
 
+    /// Drawn pixels per point.
+    fn scale(&self) -> f32 {
+        self.window.scale_factor() as f32 * self.drawn
+    }
+
     /// The screen's rectangle in points, for framing: its place on the desktop and
     /// its drawable size.
     fn rect(&self) -> [f32; 4] {
-        let scale = self.window.scale_factor() as f32;
+        let scale = self.scale();
         [self.geom.x as f32, self.geom.y as f32, self.config.width as f32 / scale, self.config.height as f32 / scale]
     }
 }
@@ -958,11 +967,12 @@ impl App {
         let Some(gpu) = self.gpu.as_ref() else { return Err(ScreenError::Gpu) };
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = preferred_format(&caps.formats);
+        let ([width, height], drawn) = gpu.drawable([size.width, size.height]);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
-            width: size.width.max(1),
-            height: size.height.max(1),
+            width,
+            height,
             present_mode: wgpu::PresentMode::Fifo,
             // One frame in flight: we draw rarely, so latency never builds up, and
             // fewer full-screen buffers stay alive.
@@ -989,6 +999,7 @@ impl App {
             ns_window,
             surface,
             config,
+            drawn,
             renderer,
             overlay,
             scene_dirty: true,
@@ -1076,7 +1087,7 @@ impl App {
                 }
             },
         };
-        let scale = s.window.scale_factor() as f32;
+        let scale = s.scale();
         if s.scene_dirty || !s.renderer.has_targets() {
             let points = [size[0] as f32 / scale, size[1] as f32 / scale];
             let data = match shown {
@@ -1145,7 +1156,7 @@ impl App {
         if s.burst_overlay.is_none() {
             s.burst_overlay = BurstOverlay::new(gpu, ns_window);
         }
-        let scale = s.window.scale_factor() as f32;
+        let scale = s.scale();
         // Framed per screen exactly as its scene is (span mode included).
         let framing = fit.framing(&shown.positions, &shown.layout.degree, s.rect());
         let Some(o) = &mut s.burst_overlay else { return 0 };
@@ -1426,7 +1437,7 @@ impl App {
         let (Some(gpu), Some(screen), Some(sh)) = (&self.gpu, self.screens.first(), &self.shown) else {
             return Err("nothing to export yet".into());
         };
-        let scale = screen.window.scale_factor() as f32;
+        let scale = screen.scale();
         let size = [screen.config.width, screen.config.height];
         let points = [size[0] as f32 / scale, size[1] as f32 / scale];
         let framing = displays::screen_framing(&sh.positions, &sh.layout.degree, &self.framing, screen.rect(), self.span_rect);

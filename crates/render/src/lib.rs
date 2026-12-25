@@ -130,6 +130,12 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("vw"),
             required_features: if mappable { wgpu::Features::MAPPABLE_PRIMARY_BUFFERS } else { wgpu::Features::empty() },
+            // wgpu stops at 8,192 pixels a side unless asked for more; the widest
+            // displays draw at 10,240 and Apple GPUs take 16,384.
+            required_limits: wgpu::Limits {
+                max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+                ..Default::default()
+            },
             // Keep the driver's memory pools small; a wallpaper renders rarely.
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
@@ -169,9 +175,26 @@ impl Gpu {
         buffer
     }
 
+    /// The size to draw a `size`-pixel screen at, and how many drawn pixels each of
+    /// its pixels gets: `size` and 1, unless the GPU can't make a texture that big.
+    pub fn drawable(&self, size: [u32; 2]) -> ([u32; 2], f32) {
+        fit_texture(size, self.device.limits().max_texture_dimension_2d)
+    }
+
     pub fn headless() -> Option<Gpu> {
         Gpu::new(None, wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()))
     }
+}
+
+/// `size` scaled down, in proportion, until no side is over `max`; and the scale.
+fn fit_texture(size: [u32; 2], max: u32) -> ([u32; 2], f32) {
+    let [w, h] = size.map(|v| v.max(1));
+    let longest = w.max(h);
+    if longest <= max {
+        return ([w, h], 1.0);
+    }
+    let shrink = |v: u32| ((u64::from(v) * u64::from(max) / u64::from(longest)) as u32).max(1);
+    ([shrink(w), shrink(h)], max as f32 / longest as f32)
 }
 
 /// Picks a non-sRGB 8-bit format when offered: colours are specified as sRGB values
@@ -660,6 +683,19 @@ pub fn write_png(path: &Path, size: [u32; 2], scale: f32, rgba: &[u8]) -> std::i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn huge_displays_fit_the_gpu() {
+        assert_eq!(fit_texture([3024, 1964], 16384), ([3024, 1964], 1.0));
+        assert_eq!(fit_texture([10240, 2880], 16384), ([10240, 2880], 1.0));
+        assert_eq!(fit_texture([10240, 2880], 8192), ([8192, 2304], 0.8));
+        assert_eq!(fit_texture([0, 40000], 8192).0, [1, 8192]);
+        let Some(gpu) = Gpu::headless() else { return };
+        // Wider than wgpu's default limit, when this GPU can.
+        let w = 10240.min(gpu.adapter.limits().max_texture_dimension_2d);
+        let rgba = render_rgba(&gpu, [w, 16], 2.0, &SceneStyle::default(), &SceneData::default(), 1.0);
+        assert_eq!(rgba.len(), w as usize * 16 * 4);
+    }
 
     #[test]
     fn png_says_its_colour_space_and_size() {
