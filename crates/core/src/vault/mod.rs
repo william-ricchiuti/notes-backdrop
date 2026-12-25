@@ -68,6 +68,8 @@ pub struct Vault {
     hidden: hidden::HiddenNames,
     /// The last walk stopped at the file cap.
     capped: bool,
+    /// How many files were held when the cap was reached.
+    capped_at: usize,
     /// How often `prune_missing` ran.
     #[cfg(test)]
     sweeps: usize,
@@ -102,6 +104,7 @@ impl Vault {
             opts,
             reason,
             guard,
+            capped_at: entries.len(),
             entries,
             hidden,
             capped: walk.capped,
@@ -268,7 +271,12 @@ impl Vault {
 
         if full && !self.capped {
             self.capped = true;
+            self.capped_at = self.entries.len();
             changed = true;
+        }
+        // Clearly below the cap again: there is room for files that were left out.
+        if self.capped && self.entries.len() < self.capped_at * 9 / 10 {
+            changed |= self.rescan();
         }
         changed
     }
@@ -290,6 +298,7 @@ impl Vault {
         self.entries = std::mem::take(&mut fresh.entries);
         self.hidden = std::mem::take(&mut fresh.hidden);
         self.capped = fresh.capped;
+        self.capped_at = self.entries.len();
         changed || !old.is_empty()
     }
 

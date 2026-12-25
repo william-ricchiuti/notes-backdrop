@@ -418,6 +418,27 @@ fn mass_deletes_take_one_pass() {
 }
 
 #[test]
+fn files_left_out_by_the_cap_come_in_when_there_is_room() {
+    let d = tempfile::tempdir().unwrap();
+    let name = |i: usize| format!("f{i:02}.txt");
+    for i in 0..25 {
+        write(d.path(), &name(i), 1);
+    }
+    let mut v = Vault::scan_with(d.path(), opts(SourceKind::Folder), Guard::with_cap(20));
+    assert!(v.capped() && v.len() == 20);
+    let delete = |v: &mut Vault, range: std::ops::Range<usize>| {
+        let paths: Vec<PathBuf> = range.map(|i| d.path().join(name(i))).collect();
+        paths.iter().for_each(|p| fs::remove_file(p).unwrap());
+        v.refresh_paths(&paths)
+    };
+    assert!(delete(&mut v, 0..2));
+    assert_eq!(v.len(), 18, "not worth a walk yet");
+    assert!(delete(&mut v, 2..6));
+    assert_eq!(v.len(), 19);
+    assert!(!v.capped());
+}
+
+#[test]
 fn an_old_spelling_is_one_its_folder_does_not_list() {
     let root = Path::new("/v");
     let list = |dir: &Path| {
