@@ -60,8 +60,10 @@ impl LayoutEngine {
         Ok(LayoutEngine { tx, _thread: thread })
     }
 
-    pub fn set_graph(&self, graph: Graph) {
-        let _ = self.tx.send(Cmd::Graph(Box::new(graph)));
+    /// Lays out `graph`. False when the layout thread has died (a panic): nothing will
+    /// come back, now or later, so start a new engine.
+    pub fn set_graph(&self, graph: Graph) -> bool {
+        self.tx.send(Cmd::Graph(Box::new(graph))).is_ok()
     }
 
     pub fn set_options(&self, opts: LayoutOptions) {

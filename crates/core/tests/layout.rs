@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph, LayoutKind, LayoutOptions, Simulation, place, settle};
-use vw_core::vault::{Graph, Vault, VaultOptions};
+use vw_core::vault::{Graph, Link, Node, Vault, VaultOptions};
 
 /// A vault of `n` notes in a few tagged clusters with cross links.
 fn make_vault(root: &Path, n: usize) {
@@ -110,4 +110,29 @@ fn engine_caches_and_relaxes_locally() {
     eprintln!("median move {median:.2} px, new note {near:.1} px from its link");
     assert!(median < 5.0, "existing notes moved a median {median} px");
     assert!(near < 120.0, "new note landed {near} px from its link");
+}
+
+/// `n` tagged notes N0, N1… with three links each, built in memory.
+fn notes(n: usize) -> Graph {
+    let mut g = Graph::default();
+    for i in 0..n {
+        g.nodes.push(Node { id: format!("N{i}"), tag: Some(format!("t{}", i % 5)), mtime: Some(1.7e12), ..Default::default() });
+        for k in 1..4 {
+            let j = (i * 7 + k * 13) % n;
+            if i != j {
+                g.links.push(Link { source: format!("N{i}"), target: format!("N{j}") });
+            }
+        }
+    }
+    g
+}
+
+#[test]
+fn a_dead_layout_thread_is_noticed() {
+    let engine = LayoutEngine::spawn(opts(), None, Duration::ZERO, |_| panic!("test: the layout thread dies")).expect("spawn layout thread");
+    let start = Instant::now();
+    while engine.set_graph(notes(3)) {
+        assert!(start.elapsed() < Duration::from_secs(20), "set_graph never reported the dead thread");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

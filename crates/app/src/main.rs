@@ -727,8 +727,17 @@ impl App {
 
     fn send_graph(&mut self, graph: Graph) {
         let layout = LayoutGraph::from_graph(&graph);
-        if let Some(engine) = &self.engine {
-            engine.set_graph(graph.clone());
+        if let Some(engine) = &self.engine
+            && !engine.set_graph(graph.clone())
+        {
+            // It panicked on an earlier graph. Without a new one no edit would ever show
+            // again. Tried once per graph, so a graph it can't handle doesn't loop.
+            eprintln!("[{:.0} ms] the layout thread stopped; starting a new one", self.ms());
+            self.engine = None;
+            self.use_engine(self.engine_cached);
+            if let Some(engine) = &self.engine {
+                engine.set_graph(graph.clone());
+            }
         }
         self.sent.push((graph, layout));
     }
