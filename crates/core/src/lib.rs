@@ -4,4 +4,5 @@ pub mod config;
 mod debounce;
 pub mod layout;
 pub mod presence;
+pub mod rules;
 pub mod vault;

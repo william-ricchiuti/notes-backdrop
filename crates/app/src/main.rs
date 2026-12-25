@@ -37,6 +37,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
 use vw_core::config::{self, Config, ConfigWatcher};
 use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph};
+use vw_core::rules::{self, Away, Recheck};
 use vw_core::vault::{Graph, MAX_FILES, SourceKind, Vault, VaultEvent, VaultWatcher, arm, sample_graph};
 use displays::Geom;
 use menu::{Action, AppMenu};
@@ -369,6 +370,10 @@ struct Screen {
     /// The running bursts must be (re)baked and started on this screen (bursts
     /// started, or the scene moved under them).
     bursts_dirty: bool,
+    /// The last drawing failed (no surface to draw into): try again.
+    draw_failed: bool,
+    /// When to look again at a screen that is owed a drawing it couldn't get yet.
+    recheck: Recheck,
 }
 
 impl Screen {
@@ -466,8 +471,8 @@ struct App {
     started: Instant,
     /// Low Power Mode and the power source, kept current by notifications.
     power: PowerState,
-    /// The user can't see the screens (asleep, locked, switched out): draw nothing.
-    away: bool,
+    /// Why the user can't see the screens (asleep, locked, switched out), if so: draw nothing.
+    away: Away,
     /// Span mode: one picture across every display (`VW_SPAN=1`).
     span: bool,
     /// The union of every display, in points, while spanning.
@@ -822,7 +827,8 @@ impl App {
             self.bursts.retain(|(b, _)| *b != id);
             self.bursts.push((id, now));
         }
-        self.bursts.truncate(MAX_BURSTS);
+        // Over the limit, the oldest make room: the newest is the one being looked at.
+        self.bursts.drain(..self.bursts.len().saturating_sub(MAX_BURSTS));
         eprintln!("[{:.0} ms] edit burst: {} note(s)", self.ms(), self.bursts.len());
         for s in &mut self.screens {
             s.bursts_dirty = true;
@@ -908,7 +914,7 @@ impl App {
     /// Whether anything may move now: not paused, nobody away, and power allows it
     /// (Low Power Mode never; battery only in Showcase).
     fn motion_allowed(&self) -> bool {
-        !self.paused && !self.away && self.power.motion_allowed(self.cfg.motion_mode)
+        !self.paused && !self.away.any() && self.power.motion_allowed(self.cfg.motion_mode)
     }
 
     /// Breathing as Core Animation should run it now: off when motion isn't allowed,
@@ -1015,6 +1021,8 @@ impl App {
             burst_overlay: None,
             scene_layer,
             bursts_dirty: false,
+            draw_failed: false,
+            recheck: Recheck::default(),
         });
         Ok(())
     }
@@ -1031,7 +1039,7 @@ impl App {
     }
 
     fn draw(&mut self, id: WindowId) {
-        if self.away {
+        if self.away.any() {
             // Nobody can see it; screens stay dirty and draw when the user is back.
             return;
         }
@@ -1043,9 +1051,14 @@ impl App {
             // Nothing new, or hidden: a hidden screen stays dirty and draws when seen.
             return;
         }
-        let drew = s.frame_dirty;
+        let mut drew = false;
         if s.frame_dirty {
             Self::draw_scene(gpu, s, self.shown.as_ref(), self.theme, &self.style, displays::Fit { opts: &self.framing, span }, breathing);
+            drew = !s.frame_dirty;
+            s.draw_failed = !drew;
+            if drew {
+                s.recheck.reset();
+            }
         }
         if s.bursts_dirty {
             s.bursts_dirty = false;
@@ -1113,12 +1126,13 @@ impl App {
             Output::Layer(t) => t.texture.create_view(&Default::default()),
             Output::Frame(f) => f.texture.create_view(&Default::default()),
         };
+        let mut glow_drawn = true;
         match &mut s.overlay {
             // Only a look that breathes needs its glow apart. (By the style, not by
             // whether it breathes right now: a pause must not need a redraw.)
             Some(o) if style.animates() => {
                 s.renderer.composite_scene_only(gpu, &view, style);
-                o.draw(gpu, &s.renderer, style);
+                glow_drawn = o.draw(gpu, &s.renderer, style);
                 o.set_breathing(breathing);
             }
             overlay => {
@@ -1144,8 +1158,9 @@ impl App {
                 gpu.queue.present(f);
             }
         }
-        eprintln!("scene drawn in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
-        s.frame_dirty = false;
+        eprintln!("scene drawn in {:.1} ms{}", t0.elapsed().as_secs_f64() * 1000.0, if glow_drawn { "" } else { ", but not its glow" });
+        // Without its glow the old glow would lie over the new picture: still owed.
+        s.frame_dirty = !glow_drawn;
     }
 
     /// Bakes the running bursts for this screen and hands them to Core Animation,
@@ -1343,7 +1358,17 @@ impl App {
     fn sync_displays(&mut self, event_loop: &ActiveEventLoop) {
         let now = displays::monitors(event_loop);
         let old: Vec<Geom> = self.screens.iter().map(|s| s.geom).collect();
-        let changes = displays::diff(&old, &now);
+        let mut changes = displays::diff(&old, &now);
+        // A display that went and came back looks the same in that list, though macOS may
+        // have moved its window to another one meanwhile: check where each window really is.
+        for geom in &now {
+            if let Some(s) = self.screens.iter().find(|s| s.geom == *geom)
+                && let Some(at) = s.ns_window.as_deref().and_then(|w| displays::window_rect(w, &now))
+                && rules::misplaced(at, [geom.x, geom.y, geom.w, geom.h])
+            {
+                changes.push(displays::Change::Update(*geom));
+            }
+        }
         if changes.is_empty() {
             return;
         }
@@ -1376,38 +1401,26 @@ impl App {
     fn on_system(&mut self, event: SysEvent, event_loop: &ActiveEventLoop) {
         match event {
             SysEvent::Displays => self.sync_displays(event_loop),
-            SysEvent::Away => {
-                if !self.away {
-                    eprintln!("[{:.0} ms] away: drawing nothing", self.ms());
-                    self.away = true;
+            SysEvent::Away(cause) => {
+                let was = self.away.any();
+                self.away.begin(cause);
+                if !was {
+                    eprintln!("[{:.0} ms] away ({cause:?}): drawing nothing", self.ms());
                     self.away_check = Instant::now() + AWAY_CHECK;
                     self.stop_bursts();
                     self.update_breathing();
                 }
             }
-            SysEvent::Back => {
-                if self.away {
-                    eprintln!("[{:.0} ms] back", self.ms());
-                }
-                self.away = false;
-                // A renamed parent folder sends no event of its own.
-                if let Some(w) = &self._vault_watcher {
-                    w.check_folder();
-                }
-                self.power = PowerState::read();
-                // Displays may have changed while asleep, and recency colours age.
-                self.sync_displays(event_loop);
-                if let Some(s) = self.shown.take() {
-                    let look = self.look_for(&s.graph, &s.layout);
-                    let changed = look != s.look;
-                    self.shown = Some(Shown { look, ..s });
-                    if changed {
-                        eprintln!("[{:.0} ms] look aged while away; redrawing", self.ms());
-                        self.invalidate_scene();
+            SysEvent::Back(cause) => {
+                let was = self.away.any();
+                self.away.end(cause);
+                // Awake but still locked, say: the event that ends that does the rest.
+                if !self.away.any() {
+                    if was {
+                        eprintln!("[{:.0} ms] back", self.ms());
                     }
+                    self.on_back(event_loop);
                 }
-                self.update_breathing();
-                self.recheck_visibility();
             }
             SysEvent::Space => {
                 eprintln!("[{:.0} ms] space changed", self.ms());
@@ -1436,10 +1449,34 @@ impl App {
         }
     }
 
+    /// The user can see the screens again: catch up on what changed meanwhile.
+    fn on_back(&mut self, event_loop: &ActiveEventLoop) {
+        // A renamed parent folder sends no event of its own.
+        if let Some(w) = &self._vault_watcher {
+            w.check_folder();
+        }
+        self.power = PowerState::read();
+        // Displays may have changed while asleep, and recency colours age.
+        self.sync_displays(event_loop);
+        if let Some(s) = self.shown.take() {
+            let look = self.look_for(&s.graph, &s.layout);
+            let changed = look != s.look;
+            self.shown = Some(Shown { look, ..s });
+            if changed {
+                eprintln!("[{:.0} ms] look aged while away; redrawing", self.ms());
+                self.invalidate_scene();
+            }
+        }
+        self.update_breathing();
+        self.recheck_visibility();
+    }
+
     /// Looks at every screen's visibility and draws the ones that are now visible
     /// and out of date.
     fn recheck_visibility(&mut self) {
         for s in &mut self.screens {
+            // What macOS says about visibility can lag behind the event: look again soon.
+            s.recheck.reset();
             if s.check_visible() && s.frame_dirty {
                 s.window.request_redraw();
             }
@@ -1590,11 +1627,11 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             WindowEvent::RedrawRequested => self.draw(id),
             WindowEvent::Occluded(_) => {
-                if let Some(s) = self.screens.iter_mut().find(|s| s.window.id() == id)
-                    && s.check_visible()
-                    && s.frame_dirty
-                {
-                    s.window.request_redraw();
+                if let Some(s) = self.screens.iter_mut().find(|s| s.window.id() == id) {
+                    s.recheck.reset();
+                    if s.check_visible() && s.frame_dirty {
+                        s.window.request_redraw();
+                    }
                 }
             }
             WindowEvent::Resized(size) => {
@@ -1611,28 +1648,30 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        // A screen that is hidden *and* has something new to show is re-checked once a
-        // second (occlusion events alone can be missed).
+        // A screen that has something new to show but is hidden, or failed to draw it, is
+        // looked at again: soon at first, then ever less often (occlusion events alone can
+        // be missed).
         // While away (asleep, locked) the notification that ends it does the work;
         // a slow check covers a missed one. Power changes arrive as notifications, so
         // nothing else wakes a still wallpaper.
         let mut wake: Option<Instant> = None;
-        if self.away {
+        if self.away.any() {
             if now >= self.away_check {
                 self.away_check = now + AWAY_CHECK;
                 if self.screens.iter_mut().any(|s| s.check_visible()) {
                     eprintln!("[{:.0} ms] a screen is visible while away; resuming", self.ms());
-                    self.on_system(SysEvent::Back, event_loop);
+                    self.away = Away::default();
+                    self.on_back(event_loop);
                 }
             }
             wake = Some(self.away_check);
         } else {
             for s in &mut self.screens {
-                if s.frame_dirty && !s.visible {
-                    wake = Some(now + Duration::from_secs(1));
-                    if s.check_visible() {
+                if s.frame_dirty && (!s.visible || s.draw_failed) {
+                    if s.recheck.due(now) && s.check_visible() {
                         s.window.request_redraw();
                     }
+                    wake = wake.into_iter().chain(s.recheck.at()).min();
                 }
             }
         }
@@ -1647,7 +1686,7 @@ impl ApplicationHandler<AppEvent> for App {
         if let Some(next) = self.step_presence() {
             wake = Some(wake.map_or(next, |w| w.min(next)));
         }
-        if !self.away && let Some(next) = self.step_bursts(now) {
+        if !self.away.any() && let Some(next) = self.step_bursts(now) {
             wake = Some(wake.map_or(next, |w| w.min(next)));
         }
         event_loop.set_control_flow(match wake {
@@ -1695,7 +1734,7 @@ fn main() {
         _config_watcher: None,
         started: Instant::now(),
         power: PowerState::read(),
-        away: false,
+        away: Away::default(),
         away_check: Instant::now(),
         span: displays::span_from_env(),
         span_rect: None,
