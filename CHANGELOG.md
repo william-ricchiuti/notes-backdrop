@@ -7,6 +7,98 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 
 ## [Unreleased]
 
+### Fixed: privacy
+
+- A folder under **Ignored paths** is hidden however you type it: `Private/`, `/Private`,
+  `private`, `Private/*` or its full path. Before, several of these did nothing and nothing
+  said so. A note's name without `.md` works too.
+- A folder you hide leaves the desktop and the saved layout at once, also while the wallpaper is
+  paused or the drive with your notes is unplugged.
+- Links to hidden notes no longer leave a dot on the wallpaper or a name in `layout.json`.
+- **Reset to defaults** and pasted settings no longer clear your ignored folders.
+- The App Store version skips `~/Library` too.
+
+### Fixed: settings
+
+- A mistake in `config.json` no longer costs you your settings. The app says what is wrong and on
+  which line, and leaves the file alone. If you choose a folder instead, the old file is kept as
+  `config.broken-<time>.json`.
+- One bad entry in `ignorePaths` or `tagColors` no longer drops the whole list. Values the app
+  can't use stay in the file and are listed at the top of Settings.
+- Motion stays off on a new install until you turn it on, and presets no longer turn it on.
+- A damaged `custom-presets.json` is no longer replaced by the next preset you save.
+- Importing refuses a file with no settings in it, keeps your folder if the file's folder isn't on
+  this Mac, and keeps your old settings as `config.before-import.json`.
+- Copying Constellate's settings carries on past a file that fails, and tries it again next time.
+
+### Fixed: reading notes
+
+- Obsidian vaults: code blocks and inline code are no longer read as links and tags. Your picture
+  may show fewer dots after this.
+- A link to a name that several notes share goes to one note, not to all of them.
+- Tags work in every language and in every way Obsidian lets you list them. `#Project` and
+  `#project` count as one tag.
+- Links inside tables, links to Excalidraw drawings, and links to names with dots, brackets or
+  accents are found.
+- Outside Obsidian vaults, a link ending in an emoji no longer crashes the app, a code block in a
+  numbered list no longer hides the rest of the note, and **Remove Download** in iCloud Drive
+  sticks: the app used to download the note again.
+- Tagging the notes folder in Finder no longer empties the wallpaper.
+- Changes made while the app is starting are no longer missed.
+- In any-folder mode, a folder that was moved or deleted shows "Folder not found" and keeps the
+  last picture, instead of one dot.
+- Renaming only the capitals of a note or folder no longer shows it twice.
+- After you delete files from a folder over the 35,000-file limit, the ones left out come in.
+
+### Fixed: the picture
+
+- Large vaults are no longer one solid shape in the default look: dots shrink so the gaps and
+  links show.
+- Folders with only a few notes get bigger dots in Night Sky, Aurora Lite, Ink & Paper and Pulse.
+- Changing a note's tag, date or file size updates its colour and size straight away.
+- Saving a note while the layout is still settling no longer freezes it half finished.
+- One new file in a big folder no longer moves everything.
+- The Timeline layout moves an edited note to today, and older notes back as days pass.
+- No more rings in dark gradients, coloured fog on light backgrounds, or palette colours too dark
+  to see.
+- Labels stay readable under a strong glow, and Chinese, Japanese and Korean labels no longer
+  overlap.
+- **Focus note** hides the glow of the other notes too.
+- Displays more than 8,192 pixels wide work, and a display that disconnects and reconnects quickly
+  gets its wallpaper back.
+- Exported PNGs carry their colour space and Retina size.
+
+### Fixed: everything else
+
+- With nothing changing, the app no longer wakes the processor about 160 times a second.
+- Saving a note no longer redraws the wallpaper when the picture stays the same.
+- Export PNG, Settings and Start at Login say what went wrong instead of doing nothing.
+- The first run no longer opens the folder panel twice. The App Store version no longer opens it at
+  login when the drive with your notes is unplugged.
+- Running next to the App Store version no longer asks you to delete Constellate.
+- The menu says so when macOS won't let the app watch the folder.
+- Motion stays off behind the lock screen, and a drawing that fails after waking is tried again.
+- Obsidian plugin: edit effects work with sharing off, the highlight goes when Obsidian quits, and
+  a vault synced between Macs no longer highlights the note open on the other one. A damaged
+  plugin file no longer crashes the app.
+- Homebrew: `brew uninstall --zap` also removes the update check's cookies, and what the app's
+  old names left behind once those apps are gone.
+
+### Changed
+
+- Settings shows only what the Mac app can do: the web version's controls and the 16 presets it
+  can't draw are gone, and settings a look ignores are hidden with a line saying so.
+- Settings has Choose Folder and Quit, asks before deleting or replacing a preset, and closes with
+  Cmd+W. **Copy JSON** leaves out ignored folders, tag colours and the focus note.
+- Aurora Lite is brighter and wider, and Pulse is clearer in large vaults.
+- Motion also stops while the Mac is running hot.
+- The update window shows what's new.
+- Obsidian plugin: `state.json` no longer lists the notes the open note links to, names a saved
+  note for half a minute only, and is deleted when not in use. New setting: **Folders to leave
+  out**.
+- The README, the privacy policy and the App Store text were corrected in several places,
+  including how to turn off the daily update check and how much memory large vaults use.
+
 ## [1.0.0-beta.2] - 2026-12-15
 
 Notes Backdrop: your notes link graph as a live Mac wallpaper. Notes Backdrop was previously
