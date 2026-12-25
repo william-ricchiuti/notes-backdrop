@@ -12,6 +12,9 @@ Notes Backdrop does not collect, store or share any personal data.
   names of your notes, or the paths of your files if you chose an ordinary folder. After an
   import, or a mistake in the settings file, an older copy of your settings is kept next to it.
   If you back up your Mac, all of these are in the backup.
+- **Folders you tell it to ignore** are left out of the picture and of that file. One exception:
+  if a visible note links to a hidden one by a second name (an alias) that only the hidden note
+  mentions, the app can't tell, so that name is saved and drawn as a dot without a label.
 - **The app sends none of this anywhere.** It has no account, no analytics, no advertising and
   no tracking. It contains no third-party code that collects data.
 - **One update check a day, outside the App Store.** The download from GitHub and the

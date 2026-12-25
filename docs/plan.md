@@ -191,7 +191,8 @@ Done 2026-11-06 in `crates/core` (`vw_core::layout`).
 - Positions are cached. A relaunch shows the settled layout in 3 ms for the real vault and
   42 ms for 35,000 notes, with no layout work.
 - Change from the web version, for lightness: after an edit, only changed notes and their
-  direct neighbours move; everything else stays pinned. One new note relaxes in 72 ms on the
+  direct neighbours move; everything else stays pinned. (Since 2026-12-25 a changed
+  note with more than 32 links moves without its neighbours.) One new note relaxes in 72 ms on the
   real vault (550 ms at 35,000) and the rest of the graph moves 0 px. A big change (over a
   fifth of the graph) still relaxes everything.
 - Possible later: at 35,000 notes the local relax rebuilds the whole quadtree every tick;

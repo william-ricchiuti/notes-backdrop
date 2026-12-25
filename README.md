@@ -102,6 +102,10 @@ has more), and folders like `node_modules`, `build`, `dist`, `target`, `Pods`, c
 whole home folder there. Obsidian vaults have no limit and nothing is skipped except
 hidden folders and the ones you list in **Ignored paths**.
 
+**Ignored paths** (in Settings) hides folders and notes. Type a name, such as `Private`, to hide
+every folder and note called that, or a path, such as `Journal/2024`. Capitals and slashes at the
+ends don't matter.
+
 **iCloud Drive:** with *Optimize Mac Storage* on, macOS moves files you haven't opened in a
 while to iCloud.
 

@@ -11,7 +11,8 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 
 - A folder under **Ignored paths** is hidden however you type it: `Private/`, `/Private`,
   `private`, `Private/*` or its full path. Before, several of these did nothing and nothing
-  said so. A note's name without `.md` works too.
+  said so. A note's name without `.md` works too. Check your list after updating: an entry that
+  did nothing before may hide notes now.
 - A folder you hide leaves the desktop and the saved layout at once, also while the wallpaper is
   paused or the drive with your notes is unplugged.
 - Links to hidden notes no longer leave a dot on the wallpaper or a name in `layout.json`.
@@ -33,8 +34,9 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 
 ### Fixed: reading notes
 
-- Obsidian vaults: code blocks and inline code are no longer read as links and tags. Your picture
-  may show fewer dots after this.
+- The picture of an existing vault will change after the update: fewer false dots, tags and lines,
+  and some notes change colour.
+- Obsidian vaults: code blocks and inline code are no longer read as links and tags.
 - A link to a name that several notes share goes to one note, not to all of them.
 - Tags work in every language and in every way Obsidian lets you list them. `#Project` and
   `#project` count as one tag.
@@ -58,15 +60,16 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 - Changing a note's tag, date or file size updates its colour and size straight away.
 - Saving a note while the layout is still settling no longer freezes it half finished.
 - One new file in a big folder no longer moves everything.
-- The Timeline layout moves an edited note to today, and older notes back as days pass.
+- The Timeline layout moves an edited note to today, and older notes back as days pass. It
+  settles once from its old places after the update.
 - No more rings in dark gradients, coloured fog on light backgrounds, or palette colours too dark
   to see.
 - Labels stay readable under a strong glow, and Chinese, Japanese and Korean labels no longer
   overlap.
 - **Focus note** hides the glow of the other notes too.
-- Displays more than 8,192 pixels wide work, and a display that disconnects and reconnects quickly
-  gets its wallpaper back.
-- Exported PNGs carry their colour space and Retina size.
+- Displays more than 8,192 pixels wide should no longer crash the app (not tried on one yet), and
+  a display that disconnects and reconnects quickly gets its wallpaper back.
+- Exported PNGs carry their colour space and Retina size. The files are larger than before.
 
 ### Fixed: everything else
 
@@ -92,6 +95,7 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
   Cmd+W. **Copy JSON** leaves out ignored folders, tag colours and the focus note.
 - Aurora Lite is brighter and wider, and Pulse is clearer in large vaults.
 - Motion also stops while the Mac is running hot.
+- The preset and theme pictures in Settings show what the Mac app draws.
 - The update window shows what's new.
 - Obsidian plugin: `state.json` no longer lists the notes the open note links to, names a saved
   note for half a minute only, and is deleted when not in use. New setting: **Folders to leave
