@@ -34,7 +34,7 @@ newest_run() {
 # Same paths as ci.yml's filter.
 same_code() {
   git diff --quiet "$1" "$COMMIT" -- . \
-    ':(exclude,glob)**/*.md' ':(exclude)docs' ':(exclude)obsidian-plugin'
+    ':(exclude,glob)*.md' ':(exclude,glob)packaging/**/*.md' ':(exclude)docs' ':(exclude)obsidian-plugin'
 }
 
 # Prints the verdict for one workflow; returns 0 passed, 1 failed or unknown, 2 still running.

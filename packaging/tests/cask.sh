@@ -17,7 +17,7 @@ check "without the template's header" test "$(head -n 1 "$CASK")" = 'cask "notes
 check "with the DMG's checksum" grep -q "$(shasum -a 256 "$DMG" | cut -d' ' -f1)" "$CASK"
 
 T_CASK="$REPO/packaging/homebrew/notes-backdrop.rb"
-sed 's|^  zap trash: \[|&\'$'\n''    "~/Library/New",|' "$T_CASK" >"$T/c" && cp "$T/c" "$T_CASK"
+awk '{print} /^  zap trash: \[/ {print "    \"~/Library/New\","}' "$T_CASK" >"$T/c" && cp "$T/c" "$T_CASK"
 dmg 1.0.0
 run "a stable version replaces a beta" 0 "version 1.0.0" $BUMP v1.0.0 "$DMG" "$TAP"
 check "a change to the template reaches the tap" grep -q 'Library/New' "$CASK"
