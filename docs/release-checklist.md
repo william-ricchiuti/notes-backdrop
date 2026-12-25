@@ -169,7 +169,10 @@ stop a real run (the placeholder Sparkle key, no changelog section, a branch tha
 
 1. In `CHANGELOG.md`, move the `Unreleased` notes under `## [<version>] - <date>`. The
    release notes are taken from that section, and a real `release.sh` run refuses a version
-   without one.
+   without one. With that, three texts that describe the next version need a look: the "This page
+   describes the next version" paragraph in the README (take it out; put it back when `main` moves
+   ahead again), the README's sentence about App Store 1.0 and `~/Library` (out once 1.1 is live),
+   and the "Older versions" sentence in `PRIVACY.md`.
 2. The Sparkle public key is the real one. This must print nothing (`release.sh` and the
    release workflow both stop otherwise):
 
