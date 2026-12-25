@@ -79,3 +79,14 @@ fn dark_gradients_do_not_band() {
     let rgba = render_rgba(&gpu, [200, 100], 1.0, &SceneStyle { grain: 0.0, ..black }, &SceneData::default(), 1.0);
     assert!(rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]));
 }
+
+#[test]
+fn a_black_background_keeps_its_gradient() {
+    let Some(gpu) = Gpu::headless() else { return };
+    let (w, h) = (300, 200);
+    let cfg = Config { background: "#000000".into(), background_gradient: true, vignette: false, grain: false, ..Config::default() };
+    let rgba = render_rgba(&gpu, [w, h], 1.0, &Theme::Default.style(&cfg, false), &SceneData::default(), 1.0);
+    let centre = px(&rgba, w, 150, 100);
+    assert!(centre[2] > 25 && centre[0] > 8, "centre {centre:?}");
+    assert_eq!(px(&rgba, w, 2, 2), [0, 0, 0]);
+}

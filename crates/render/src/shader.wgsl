@@ -89,7 +89,11 @@ fn starfield(pt: vec2<f32>) -> f32 {
   if (u.bg_mode > 0.5 && u.bg_mode < 1.5) {
     c += vec3<f32>(starfield(in.uv * u.size));
   }
-  c *= base / max(u.background.rgb, vec3<f32>(1e-4));
+  if (u.bg_mode > 1.5) {
+    // Paper texture. (Not for other modes: a zero background channel would erase the
+    // gradient's colour.)
+    c *= base / max(u.background.rgb, vec3<f32>(1e-4));
+  }
   return vec4<f32>(dither(c, floor(in.pos.xy)), 1.0);
 }
 
