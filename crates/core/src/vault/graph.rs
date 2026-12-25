@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::{Serialize, Serializer};
 
-use super::scan::{Entry, relative};
+use super::scan::{Entry, fold, relative};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Node {
@@ -102,6 +102,24 @@ fn note_id(entry: &Entry, root: &Path, duplicated: &HashSet<&str>) -> String {
     if rel.contains('/') { rel.to_string() } else { format!("./{rel}") }
 }
 
+/// Obsidian's tags ignore case: #Project and #project are one. The spelling met first, in
+/// path order, names the tag.
+#[derive(Default)]
+pub(super) struct TagNames(HashMap<String, String>);
+
+impl TagNames {
+    pub fn of(&mut self, tags: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::with_capacity(tags.len());
+        for t in tags {
+            let name = self.0.entry(fold(t)).or_insert_with(|| t.clone());
+            if !out.contains(name) {
+                out.push(name.clone());
+            }
+        }
+        out
+    }
+}
+
 /// Degree-equivalent size of a file of `bytes`, for `nodeSize: "fileSize"`:
 /// 1 KB ≈ 0.25, 1 MB ≈ 25, 1 GB ≈ 100.
 pub fn size_weight(bytes: u64) -> f64 {
@@ -146,6 +164,7 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
     let mut by_rel: HashMap<String, u32> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
     let mut nodes: Vec<Node> = Vec::with_capacity(raw.len());
     let mut discovered_tags: BTreeMap<String, usize> = BTreeMap::new();
+    let mut tag_names = TagNames::default();
     let mut tagged = 0;
     let sep = std::path::MAIN_SEPARATOR;
     for (i, e) in raw.iter().enumerate() {
@@ -160,17 +179,18 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
         };
         let rel = if sep == '/' { rel } else { rel.replace(sep, "/") };
         by_rel.insert(rel.strip_suffix(".md").unwrap_or(&rel).to_lowercase(), i);
-        if !e.tags.is_empty() {
+        let tags = tag_names.of(&e.tags);
+        if !tags.is_empty() {
             tagged += 1;
-            for t in &e.tags {
+            for t in &tags {
                 *discovered_tags.entry(t.clone()).or_default() += 1;
             }
         }
         nodes.push(Node {
             label: (e.basename != id).then(|| e.basename.clone()),
             id,
-            tag: e.tags.first().cloned(),
-            tags: (e.tags.len() > 1).then(|| e.tags.clone()),
+            tag: tags.first().cloned(),
+            tags: (tags.len() > 1).then_some(tags),
             mtime: (e.mtime_ms != 0.0).then_some(e.mtime_ms),
             folder,
             ghost: false,

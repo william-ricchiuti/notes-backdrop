@@ -1,12 +1,14 @@
 //! Per-note text rules: tags, wikilinks and the plain-text excerpt.
 //!
-//! These mirror `extractTags`, `extractWikilinks` and `noteExcerpt` in the web version's
-//! `parser.js` exactly, including JavaScript's definitions of whitespace and string
-//! length, so the parity test can require identical output.
+//! These follow `extractTags`, `extractWikilinks` and `noteExcerpt` in the web version's
+//! `parser.js`, including JavaScript's definitions of whitespace and string length, so the
+//! two apps show the same graph. `parity/README.md` lists where they part.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
+
+use super::scan::fold;
 
 /// JavaScript's `\s`: WhiteSpace plus LineTerminator. Rust's `\s` differs (it includes
 /// U+0085 and excludes U+FEFF), so every pattern that means `\s` uses this instead.
@@ -17,13 +19,19 @@ fn re(pattern: &str) -> Regex {
 }
 
 static FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| re(r"\A---\r?\n((?s:.*?))\r?\n---"));
-static TAGS_FLOW: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^tags:[{WS}]*\[([^\]]*)\]"));
+// Obsidian reads `tags:` and `tag:`, in any case, as a [flow, list] (which may run over
+// several lines), a block list (which may have blank lines in it) or plain text.
+static TAGS_FLOW: LazyLock<Regex> = LazyLock::new(|| re(r"(?im)^tags?:[ \t]*\[([^\[\]]*)\]"));
 static TAGS_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?m)^tags:[ \t]*\r?\n((?:[ \t]*-[ \t]+[^{WS}][^\r\n]*(?:\r?\n|$))+)")
+    re(r"(?im)^tags?:[ \t]*\r?\n((?:[ \t]*-[ \t]+[^{WS}][^\r\n]*(?:\r?\n|$)|[ \t]*\r?\n)+)")
 });
+static TAGS_STRING: LazyLock<Regex> = LazyLock::new(|| re(r"(?im)^tags?:[ \t]*([^{WS}\[][^\r\n]*)\r?$"));
 // JS `.` stops at \r, \n, U+2028 and U+2029.
 static BLOCK_ITEM: LazyLock<Regex> = LazyLock::new(|| re(r"\A[{WS}]*-[{WS}]+([^\r\n\x{2028}\x{2029}]+)"));
-static TAGS_INLINE: LazyLock<Regex> = LazyLock::new(|| re(r"(?:\A|[{WS}])#([a-zA-Z][A-Za-z0-9_\-/]*)"));
+// Any letter or digit with its accents, emoji (and what joins and tints them), _, - and /.
+static TAGS_INLINE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?:\A|[{WS}])#([\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}_/\-\x{200D}\x{FE0F}]+)")
+});
 static WIKILINK: LazyLock<Regex> = LazyLock::new(|| re(r"(!?)\[\[([^\[\]|#]+)(?:[|#][^\[\]]*)?\]\]"));
 static NON_NOTE_EXT: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|pdf|mp3|mp4|m4a|wav|ogg|webm|mov|canvas|excalidraw|base|csv|zip)$")
@@ -41,27 +49,45 @@ fn is_js_ws(c: char) -> bool {
         | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
 }
 
-/// Tags in order of first appearance: frontmatter flow list, frontmatter block list,
-/// then inline `#tags` in the body. Deduplicated.
+/// Tags in order of first appearance: frontmatter flow list, block list or plain text,
+/// then inline `#tags` in the body. Each tag once, whatever its case (Obsidian: #Project
+/// is #project), in its first spelling. A tag of digits only is not one (#2024).
 pub fn extract_tags(content: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
     let mut add = |t: &str| {
         let v: String = js_trim(t).chars().filter(|c| !matches!(c, '\'' | '"' | '#')).collect();
-        if !v.is_empty() && !out.contains(&v) {
+        if v.chars().all(char::is_numeric) {
+            return;
+        }
+        let key = fold(&v);
+        if !seen.contains(&key) {
+            seen.push(key);
             out.push(v);
         }
     };
     let fm = FRONTMATTER.captures(content);
     if let Some(fm) = &fm {
         let inner = fm.get(1).map_or("", |m| m.as_str());
-        if let Some(flow) = TAGS_FLOW.captures(inner) {
+        let (flow, block) = (TAGS_FLOW.captures(inner), TAGS_BLOCK.captures(inner));
+        if let Some(flow) = &flow {
             flow[1].split(',').for_each(&mut add);
         }
-        if let Some(block) = TAGS_BLOCK.captures(inner) {
+        if let Some(block) = &block {
             for line in split_lines(&block[1]) {
                 if let Some(m) = BLOCK_ITEM.captures(line) {
                     add(&m[1]);
                 }
+            }
+        }
+        if flow.is_none()
+            && block.is_none()
+            && let Some(text) = TAGS_STRING.captures(inner)
+        {
+            // `null` and `~` are YAML's way to write "no value".
+            let text = js_trim(&text[1]);
+            if text != "~" && !text.eq_ignore_ascii_case("null") {
+                text.split(|c| c == ',' || is_js_ws(c)).for_each(&mut add);
             }
         }
     }
@@ -155,7 +181,30 @@ mod tests {
 
     #[test]
     fn inline_tags_need_whitespace_before_hash() {
-        assert_eq!(extract_tags("#a#b c#d #9x #e"), ["a", "e"]);
+        assert_eq!(extract_tags("#a#b c#d #9x #e"), ["a", "9x", "e"]);
+    }
+
+    #[test]
+    fn tags_as_obsidian_reads_them() {
+        // The web version's cases (test/extract.test.js), and more.
+        let rows: &[(&str, &[&str])] = &[
+            ("x #caf\u{e9} #\u{65e5}\u{672c} #2024-review #2024 #y1984 #\u{fc}ber #projet-\u{e9}t\u{e9}", &["caf\u{e9}", "\u{65e5}\u{672c}", "2024-review", "y1984", "\u{fc}ber", "projet-\u{e9}t\u{e9}"]),
+            ("#\u{1f331}/seed #\u{939}\u{93f}\u{928}\u{94d}\u{926}\u{940} #cafe\u{301} #\u{1f44d}\u{1f3fd}", &["\u{1f331}/seed", "\u{939}\u{93f}\u{928}\u{94d}\u{926}\u{940}", "cafe\u{301}", "\u{1f44d}\u{1f3fd}"]),
+            ("#2024 a#b # c ## d", &[]),
+            ("---\nTags: [a, b]\n---\n", &["a", "b"]),
+            ("---\ntag: work\n---\n", &["work"]),
+            ("---\ntags: work, home\n---\n#x", &["work", "home", "x"]),
+            ("---\r\ntags: work home\r\nother: 1\r\n---\r\n", &["work", "home"]),
+            ("---\ntags: [a,\n  b]\nother: 1\n---\n", &["a", "b"]),
+            ("---\ntags:\n  - a\n\n  - b\nother: 1\n---\n", &["a", "b"]),
+            ("---\ntags: null\n---\n#c", &["c"]),
+            ("---\ntags: ~\n---\n", &[]),
+            ("---\ntags:\nother: x\n---\n", &[]),
+            ("#Project #project #PROJECT/a", &["Project", "PROJECT/a"]),
+        ];
+        for (text, tags) in rows {
+            assert_eq!(extract_tags(text), *tags, "{text}");
+        }
     }
 
     #[test]

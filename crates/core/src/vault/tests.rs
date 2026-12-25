@@ -212,3 +212,17 @@ fn a_hidden_note_made_after_the_link_is_noticed() {
     assert!(v.refresh_paths(&[r.join("New")]));
     assert_eq!(ids(&v.graph()), ["Daily"]);
 }
+
+#[test]
+fn a_tag_is_one_tag_in_any_case() {
+    for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+        let d = tempfile::tempdir().unwrap();
+        note(d.path(), "a.md", "#Project #x");
+        note(d.path(), "b.md", "#project");
+        note(d.path(), "c.md", "#other #PROJECT");
+        let g = Vault::scan(d.path(), opts(kind)).graph();
+        assert_eq!(g.discovered_tags.into_iter().collect::<Vec<_>>(), [("Project".into(), 3), ("other".into(), 1), ("x".into(), 1)]);
+        assert_eq!(g.nodes[1].tag.as_deref(), Some("Project"));
+        assert_eq!(g.nodes[2].tags.as_deref(), Some(&["other".to_string(), "Project".to_string()][..]));
+    }
+}

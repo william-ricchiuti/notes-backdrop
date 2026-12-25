@@ -192,6 +192,8 @@ pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &Look
     let focus = focus_set(graph, layout, cfg, ctx.now_ms);
     let in_focus = |i: usize| focus.as_ref().is_none_or(|f| f[i]);
 
+    // Tags are one whatever their case, so a colour set for "project" colours "Project".
+    let any_case: HashMap<String, &String> = cfg.tag_colors.iter().map(|(t, h)| (t.to_lowercase(), h)).collect();
     let mut folder_cache: HashMap<&str, Rgb> = HashMap::new();
     let mut rgb_base: Vec<Rgb> = Vec::with_capacity(n);
     let mut dim = vec![false; n];
@@ -213,7 +215,9 @@ pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &Look
             },
             // Tag and recency both colour by tag; recency also dims stale notes.
             NodeColorMode::Tag | NodeColorMode::Recency => {
-                let custom = tags[i].and_then(|t| cfg.tag_colors.get(t)).and_then(|h| rgb(h));
+                let custom = tags[i]
+                    .and_then(|t| cfg.tag_colors.get(t).or_else(|| any_case.get(&t.to_lowercase()).copied()))
+                    .and_then(|h| rgb(h));
                 let from_palette = match (tags[i], &palette) {
                     (Some(t), Some(p)) => Some(p[tag_rank.get(t).copied().unwrap_or(0) % p.len()]),
                     _ => None,
@@ -610,6 +614,11 @@ mod tests {
         assert_eq!(rgb3(l.node_color[5]), hex("#123456"));
         // An invalid override falls through to the palette.
         assert_eq!(rgb3(l.node_color[0]), hex(NEON[0]));
+        // Another spelling of the tag still counts; the exact one wins.
+        cfg.tag_colors.insert("BETA".into(), "#abcdef".into());
+        assert_eq!(rgb3(look(&cfg).node_color[4]), hex("#123456"));
+        cfg.tag_colors.remove("beta");
+        assert_eq!(rgb3(look(&cfg).node_color[4]), hex("#abcdef"));
     }
 
     #[test]

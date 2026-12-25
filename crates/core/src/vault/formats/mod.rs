@@ -18,7 +18,7 @@ use std::time::UNIX_EPOCH;
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-use super::graph::{Graph, GraphOptions, Link, Node};
+use super::graph::{Graph, GraphOptions, Link, Node, TagNames};
 use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks};
 use super::scan::Entry;
@@ -367,6 +367,7 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
     };
     let mut tagged = 0;
     let mut discovered_tags: BTreeMap<String, usize> = BTreeMap::new();
+    let mut tag_names = TagNames::default();
     for (i, e) in raw.iter().enumerate() {
         let ix = i as u32;
         let x = extra(e);
@@ -385,9 +386,10 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
         for id in &x.ids {
             index.ident.entry(id.to_lowercase()).or_insert(ix);
         }
-        if !e.tags.is_empty() {
+        let tags = tag_names.of(&e.tags);
+        if !tags.is_empty() {
             tagged += 1;
-            for t in &e.tags {
+            for t in &tags {
                 *discovered_tags.entry(t.clone()).or_default() += 1;
             }
         }
@@ -399,8 +401,8 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
         b.nodes.push(Node {
             label: (display != ids[i]).then_some(display),
             id: ids[i].clone(),
-            tag: e.tags.first().cloned(),
-            tags: (e.tags.len() > 1).then(|| e.tags.clone()),
+            tag: tags.first().cloned(),
+            tags: (tags.len() > 1).then_some(tags),
             mtime: (e.mtime_ms != 0.0).then_some(e.mtime_ms),
             folder: rels[i].split_once('/').map(|(top, _)| top.to_string()),
             ghost: false,
