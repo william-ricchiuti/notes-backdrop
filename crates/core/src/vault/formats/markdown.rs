@@ -172,8 +172,11 @@ pub fn blank_code(content: &str) -> Cow<'_, str> {
         return Cow::Borrowed(content);
     }
     let mut out = String::with_capacity(content.len());
+    // Properties are not code, whatever they hold.
+    let body = split_frontmatter(content).map_or(0, |(_, body)| body);
+    out.push_str(&content[..body]);
     let mut fence: Option<Fence> = None;
-    for line in content.split_inclusive('\n') {
+    for line in content[body..].split_inclusive('\n') {
         let found = fence_at(line);
         if let Some(f) = &fence {
             let closes = found.is_some_and(|(at, mark, run)| {
@@ -259,17 +262,24 @@ fn blank_inline_code(line: &str) -> String {
     out
 }
 
-/// The YAML frontmatter between the leading `---` lines, if any.
-pub fn frontmatter(content: &str) -> Option<&str> {
+/// The YAML frontmatter between the leading `---` lines, if any, and where the body
+/// after it starts.
+pub fn split_frontmatter(content: &str) -> Option<(&str, usize)> {
     let rest = content.strip_prefix("---\n").or_else(|| content.strip_prefix("---\r\n"))?;
+    let start = content.len() - rest.len();
     let mut offset = 0;
     for line in rest.split_inclusive('\n') {
         if line.trim_end() == "---" {
-            return Some(&rest[..offset]);
+            return Some((&rest[..offset], start + offset + line.len()));
         }
         offset += line.len();
     }
     None
+}
+
+/// Only the YAML of [`split_frontmatter`].
+pub fn frontmatter(content: &str) -> Option<&str> {
+    split_frontmatter(content).map(|(fm, _)| fm)
 }
 
 /// A frontmatter key's value: a scalar, a flow list `[a, b]` or a block list of `- a`
@@ -388,6 +398,12 @@ mod tests {
             let left: Vec<&str> = blanked.split_whitespace().filter(|w| w.contains("[[") || w.contains('#')).collect();
             assert_eq!(left, kept, "{name}");
         }
+    }
+
+    #[test]
+    fn frontmatter_is_not_code() {
+        let text = "---\nfence: |\n  ```\ntags: [a]\n---\n#b `#c`\n";
+        assert_eq!(blank_code(text), "---\nfence: |\n  ```\ntags: [a]\n---\n#b     \n");
     }
 
     #[test]

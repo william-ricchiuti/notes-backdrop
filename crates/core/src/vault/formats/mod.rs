@@ -7,7 +7,7 @@
 
 mod dendron;
 mod logseq;
-mod markdown;
+pub(super) mod markdown;
 mod org;
 
 use std::collections::BTreeMap;

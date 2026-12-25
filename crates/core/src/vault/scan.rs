@@ -14,6 +14,7 @@ use rayon::prelude::*;
 use unicode_normalization::UnicodeNormalization;
 
 use super::formats::NoteExtra;
+use super::formats::markdown::blank_code;
 use super::guard::{Guard, is_dataless, real_home};
 use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks};
@@ -148,6 +149,7 @@ pub fn parse_entry(path: &Path) -> Option<Entry> {
         }
     };
     let content = String::from_utf8_lossy(&bytes);
+    let content = blank_code(&content);
     let name = path.file_name()?.to_str()?;
     let mtime_ms = meta
         .modified()
@@ -285,6 +287,21 @@ mod tests {
         assert!(is_ignored(&vault, &vault.join("Private/x.md"), &["~/Notes/Private".to_string()]));
         assert!(is_ignored(root, Path::new("/elsewhere/x.md"), &["Private".to_string()]));
         assert!(!is_ignored(root, Path::new("/elsewhere/x.md"), &[]));
+    }
+
+    fn parse(text: &str) -> Entry {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("n.md"), text).unwrap();
+        parse_entry(&d.path().join("n.md")).unwrap()
+    }
+
+    #[test]
+    fn code_is_neither_links_nor_tags() {
+        let e = parse(
+            "#first `[[wikilinks]] #no`\n```bash\n[[ -f x ]]\n #define A\n```\n- ```c\n  #include <x>\n  ```\n[[After]] #last",
+        );
+        assert_eq!(e.wikilinks, ["After"]);
+        assert_eq!(e.tags, ["first", "last"]);
     }
 
     #[test]
