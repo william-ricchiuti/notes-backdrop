@@ -255,8 +255,8 @@ impl SettingsWindow {
     }
 }
 
-/// Adds a standard Edit menu (Undo, Redo, Cut, Copy, Paste, Select All) to the app's main
-/// menu, unless it already has one. macOS routes those shortcuts through the menu bar, so
+/// Adds a standard Edit menu (Undo, Redo, Cut, Copy, Paste, Select All) and a Window menu
+/// (Close) to the app's main menu, unless it already has one. macOS routes those shortcuts through the menu bar, so
 /// without it the web view's text fields can't copy or paste. Creates a main menu if the
 /// app has none.
 pub fn install_edit_menu(mtm: MainThreadMarker) {
@@ -296,6 +296,24 @@ pub fn install_edit_menu(mtm: MainThreadMarker) {
         };
         menu.addItem(&item);
     }
+    let top = NSMenuItem::new(mtm);
+    top.setTitle(&title);
+    top.setSubmenu(Some(&menu));
+    main.addItem(&top);
+
+    // Cmd+W goes through the menu bar too. The nil target is the window in front.
+    let title = NSString::from_str("Window");
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &title);
+    // SAFETY: a standard NSWindow action, as above.
+    let close = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &NSString::from_str("Close"),
+            Some(sel!(performClose:)),
+            &NSString::from_str("w"),
+        )
+    };
+    menu.addItem(&close);
     let top = NSMenuItem::new(mtm);
     top.setTitle(&title);
     top.setSubmenu(Some(&menu));
