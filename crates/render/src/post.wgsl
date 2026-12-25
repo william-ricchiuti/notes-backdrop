@@ -89,10 +89,11 @@ fn vignette(uv: vec2<f32>) -> f32 {
 
 // Glow alone, for a separate overlay layer that Core Animation fades up and down
 // (breathing without the app drawing a single frame). The layer is blended as
-// `glow + scene * (1 - alpha)`, stopping at white. With alpha = the darkest channel
-// that matches the screen blend of `composite_fs` over both the dark background and
-// white text; with the brightest channel a white label under a purple glow would turn
-// purple.
+// `c + scene * (1 - a)`. The screen blend of `composite_fs` is `scene + g * (1 - scene)`,
+// so for any a, c = g * (1 - scene) + scene * a gives the same picture, at every step of
+// the breath. With a = the brightest channel of g, c never exceeds a: valid
+// premultiplied colour, which is all Core Animation promises to handle. (Glow over
+// white text needs the scene in it, or the glow would tint the text.)
 @fragment fn glow_overlay_fs(in: BgOut) -> @location(0) vec4<f32> {
   var g: vec3<f32>;
   if (comp.chroma > 0.0) {
@@ -105,7 +106,14 @@ fn vignette(uv: vec2<f32>) -> f32 {
     g = textureSample(glow_tex, smp, in.uv).rgb;
   }
   let c = clamp(g * comp.glow, vec3<f32>(0.0), vec3<f32>(1.0));
+  // What is under this pixel of the smaller layer: the average of its 4 x 4 pixels.
+  let e = 1.0 / comp.size;
+  let under = 0.25 * (textureSample(scene_tex, smp, in.uv + e).rgb + textureSample(scene_tex, smp, in.uv - e).rgb
+    + textureSample(scene_tex, smp, in.uv + vec2<f32>(e.x, -e.y)).rgb + textureSample(scene_tex, smp, in.uv + vec2<f32>(-e.x, e.y)).rgb);
+  let a = max(c.r, max(c.g, c.b));
   // The scene under it has its vignette already; this is the glow's share.
-  let shade = vignette(in.uv);
-  return vec4<f32>(dither(c * shade, floor(in.pos.xy)), min(c.r, min(c.g, c.b)));
+  let lit = vignette(in.uv) * (c * (1.0 - under) + under * a);
+  // The same noise for all four, so none passes alpha.
+  let d = dither(vec3<f32>(a), floor(in.pos.xy)).r;
+  return vec4<f32>(min(dither(lit, floor(in.pos.xy)), vec3<f32>(d)), d);
 }

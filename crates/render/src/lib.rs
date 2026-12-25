@@ -534,8 +534,8 @@ impl WallpaperRenderer {
         self.post(gpu, view, style, 0.0, &self.pipelines.composite);
     }
 
-    /// Draws the glow alone, to be blended as `glow + scene * (1 - alpha)`, into a target of [`Self::glow_size`]
-    /// pixels. Shown in a layer above the scene, it lets Core Animation do the
+    /// Draws the glow alone, premultiplied, into a target of [`Self::glow_size`] pixels.
+    /// It is made for the scene of the last [`Self::set_scene`] and no other. Shown in a layer above the scene, it lets Core Animation do the
     /// breathing.
     pub fn render_glow_overlay(&self, gpu: &Gpu, view: &wgpu::TextureView, style: &SceneStyle) {
         let glow = if self.has_glow { style.glow } else { 0.0 };
@@ -723,6 +723,7 @@ mod tests {
         r.render_glow_overlay(&gpu, &glow.create_view(&Default::default()), &style);
         let (one, scene, glow) = (read_texture(&gpu, &one, [w, h]), read_texture(&gpu, &scene, [w, h]), read_texture(&gpu, &glow, small));
         let at = |img: &[u8], w: u32, x: u32, y: u32, k: u32| f32::from(img[((y * w + x) * 4 + k) as usize]) / 255.0;
+        assert!(glow.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "not premultiplied");
         for (x, y) in [(240, 160), (240, 100), (180, 160), (10, 10), (60, 40)] {
             let a = at(&glow, small[0], x / 4, y / 4, 3);
             for k in 0..3 {
