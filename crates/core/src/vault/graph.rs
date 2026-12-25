@@ -1,8 +1,7 @@
 //! Turning parsed notes into the graph: node ids, link resolution and ghost nodes.
 //!
-//! Mirrors `materializeGraph` in the web version's `parser.js`. One deliberate
-//! difference: lookups use real maps, so notes named `toString` or links like
-//! `[[constructor]]` work here, while they crash the JavaScript version.
+//! Follows `materializeGraph` in the web version's `parser.js`; `parity/README.md` lists the
+//! deliberate differences. Which note a link leads to is decided in `names.rs`.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

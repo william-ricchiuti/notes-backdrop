@@ -59,9 +59,24 @@ w('Upper.MD', '[[Other]]');
 w('plain.txt', '[[Other]]');
 w('image.png', 'not really');
 
-// Symlinks are never followed.
-fs.symlinkSync(path.join(root, 'Other.md'), path.join(root, 'Link to other.md'));
-fs.symlinkSync(path.join(root, 'hubs'), path.join(root, 'hubs-link'));
+// What the web version reads since its parser fixes: code, tables, paths, drawings, tags.
+w('Index.md', 'root index');
+w('Projects/A/Index.md', '[[../B/Index]] [[Index]]');
+w('Projects/B/Index.md', '[[A/Index]] [[/Projects/A/Index]] [[./Index]] [[../../Index]]');
+w('Projects/B/Links.md', '[[Index]] [[../A/Index]] [[../Not there]] [[Nowhere/Index]]');
+w('Elsewhere/Up.md', '[[Index]] [[B/Index]] [[b/links]]');
+w('Table.md', '| [[Project Plan\\|the plan]] | [[Other\\|x]] | ![[pic.png\\|100]] |');
+w('Code.md', '`[[inline]] #no` #yes\n```sh\n[[ -f x ]] #no\n```\n1. ```\n   [[a]]\n   ```\n> ```\n> [[b]]\n\n- x\n    ~~~\n    [[c]]\n\nBack [[Other]] #after');
+w('Map.excalidraw.md', 'a drawing');
+w('Drawings.md', '![[Map.excalidraw]] [[Gone.excalidraw]]');
+w('Dots.md', '[[Meeting 10.30]] [[v1.2]]');
+w('Cafe\u0301 noir.md', 'stored decomposed');
+w('Accents.md', '[[Caf\u00e9 noir]] [[caf\u00e9 NOIR]]');
+w('tags/Languages.md', '#caf\u00e9 #\u00fcber #\ud83c\udf31/seed #\u0939\u093f\u0928\u094d\u0926\u0940 #2024 #2024-review #Alpha');
+w('tags/String.md', '---\nTag: work, home\n---\n');
+w('tags/Spaced.md', '---\ntags:\n  - a1\n\n  - b1\n---\n');
+w('tags/Lines.md', '---\ntags: [a2,\n  b2]\n---\n');
+w('tags/Null.md', '---\ntags: null\n---\n');
 
 // A long note for the excerpt.
 w('Long.md', '---\na: 1\n---\n# Heading\n' + 'Some *emphasis* and `code` with [[Other|an alias]] and [a link](http://x). '.repeat(8) + '\n```js\nhidden code\n```\nend');

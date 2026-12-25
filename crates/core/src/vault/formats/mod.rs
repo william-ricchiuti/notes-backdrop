@@ -3,7 +3,7 @@
 //! `logseq` and `dendron`. See `docs/beyond-obsidian.md`.
 //!
 //! Obsidian vaults never come through here; their reading stays in `scan.rs` and
-//! `graph.rs`, byte for byte as the web version's.
+//! `graph.rs`, by the web version's rules (see `parity/README.md`).
 
 mod dendron;
 mod logseq;
