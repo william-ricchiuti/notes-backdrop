@@ -24,8 +24,10 @@ const DEBOUNCE_MS = 250;
 const TICK_MS = 60 * 1000;
 const REFRESH_AFTER_MS = 110 * 1000;
 /// A save is news for a moment only (the app animates one at most 10 seconds old), so
-/// later writes leave it out.
+/// after this the file is written again without it.
 const SAVE_SHOWN_MS = 30 * 1000;
+/// The app ignores a state older than this.
+const STALE_MS = 5 * 60 * 1000;
 /// Keeps the state file out of a vault's git history, and itself with it.
 const GITIGNORE = "# Written by the Notes Backdrop plugin. Which note is open doesn't belong in a repository.\nstate.json*\n.gitignore\n";
 
@@ -63,7 +65,9 @@ function isLeftOut(file: string, leaveOut: string[]): boolean {
 /// another computer sits in a folder with another number, which is how the app there knows
 /// that the open note isn't its own. Unlike the computer's name, it tells nobody anything.
 async function folderId(dir: string): Promise<string> {
-  return (await fs.stat(dir, { bigint: true })).ino.toString();
+  // Node gives a signed number, the app reads an unsigned one: they differ on network and
+  // other drives that use all 64 bits.
+  return BigInt.asUintN(64, (await fs.stat(dir, { bigint: true })).ino).toString();
 }
 
 export default class NotesBackdropPlugin extends Plugin {
@@ -74,6 +78,8 @@ export default class NotesBackdropPlugin extends Plugin {
   private lastKey = "";
   private lastWrite = 0;
   private timer: number | null = null;
+  /// Rewrites the file once the save it names is old news.
+  private forget: number | null = null;
   /// Set on unload: nothing is written after it.
   private closed = false;
   /// Writes and the final delete, one after the other.
@@ -195,16 +201,21 @@ export default class NotesBackdropPlugin extends Plugin {
       await fs.rename(`${target}.tmp`, target);
       this.lastKey = key;
       this.lastWrite = updated;
+      if (this.forget !== null) window.clearTimeout(this.forget);
+      this.forget = state.saved !== null && !this.closed ? window.setTimeout(() => this.schedule(), SAVE_SHOWN_MS) : null;
     });
   }
 
   /// Deletes the state file: to the app that is the same as no plugin, so the highlight
   /// goes and it watches for edits itself again. Runs after any write still under way.
-  /// Another computer's file (the vault is synced) is left to that computer.
+  /// Another computer's file (the vault is synced) is left to that computer, unless it is
+  /// too old to be in use: then it may be from this one, before the vault was moved or restored.
   private remove(): Promise<void> {
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = null;
     return this.enqueue(async (dir) => {
+      if (this.forget !== null) window.clearTimeout(this.forget);
+      this.forget = null;
       const target = path.join(dir, "state.json");
       this.lastKey = "";
       await fs.rm(`${target}.tmp`, { force: true });
@@ -216,11 +227,12 @@ export default class NotesBackdropPlugin extends Plugin {
   }
 }
 
-/// True when `text` is a state another computer wrote.
+/// True when `text` is a state another computer wrote, recent enough to be in use there.
 async function isForeign(text: string, dir: string): Promise<boolean> {
   try {
-    const id = (JSON.parse(text) as { folderId?: unknown }).folderId;
-    return typeof id === "string" && id !== (await folderId(dir));
+    const { folderId: id, updated } = JSON.parse(text) as { folderId?: unknown; updated?: unknown };
+    const inUse = typeof updated === "number" && Date.now() - updated < STALE_MS;
+    return inUse && typeof id === "string" && id !== (await folderId(dir));
   } catch {
     return false;
   }

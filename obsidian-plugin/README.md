@@ -103,7 +103,7 @@ and go.
   a left-out folder).
 - `saved` / `savedAt`: the last note modified while open in an Obsidian tab, and when (ms
   since the epoch). Changes from sync clients to notes you don't have open don't count.
-  Dropped from writes more than half a minute after the save.
+  Half a minute after the save the file is written again without them.
 - `updated`: when the file was written, in ms since the epoch.
 - `folderId`: the number your disk gives the plugin's folder (its inode). It differs on
   another computer, which is how the app there knows the file isn't about its own Obsidian.

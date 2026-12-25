@@ -133,6 +133,50 @@ test("a save is reported once, and later writes leave it out", async () => {
   assert.equal(read().savedAt, null);
 });
 
+test("the file names a saved note for half a minute only, also with nothing open", async () => {
+  const { app, plugin, fire } = await start("A.md");
+  await pass(plugin, 300);
+  fire("modify", app.open);
+  app.open = null;
+  fire("file-open");
+  await pass(plugin, 300);
+  assert.equal(read().saved, "A.md");
+  await pass(plugin, 31_000);
+  assert.equal(read().saved, null);
+  mark();
+  await pass(plugin, 600_000);
+  assert.ok(untouched());
+});
+
+test("a save doesn't bring the file back after sharing is switched off", async () => {
+  const { app, plugin, fire } = await start("A.md");
+  fire("modify", app.open);
+  await pass(plugin, 300);
+  await plugin.setEnabled(false);
+  await pass(plugin, 60_000);
+  assert.ok(!exists());
+});
+
+test("the folder's number is written as the app reads it, unsigned", async (t) => {
+  t.mock.method(fs.promises, "stat", async () => ({ ino: -2n }));
+  const { plugin } = await start("A.md");
+  await pass(plugin, 300);
+  assert.equal(read().folderId, "18446744073709551614");
+});
+
+test("after a vault is restored, its folder's new number is written at the next start", async () => {
+  fs.writeFileSync(stateFile, JSON.stringify({ version: 1, active: "Old.md", updated: START - 1000, folderId: "1" }));
+  const { plugin } = await start("A.md");
+  await pass(plugin, 300);
+  assert.equal(read().folderId, String(fs.statSync(dir).ino));
+  // And when sync swaps the folder under a running Obsidian, by the next heartbeat.
+  fs.renameSync(dir, `${dir}.old`);
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(`${dir}.old`, "state.json"), stateFile);
+  await pass(plugin, 180_000);
+  assert.equal(read().folderId, String(fs.statSync(dir).ino));
+});
+
 test("switching sharing off deletes the file and keeps it away", async () => {
   const { app, plugin, fire } = await start("A.md");
   await pass(plugin, 300);
@@ -190,6 +234,14 @@ test("another computer's file isn't deleted", async () => {
   plugin.unload();
   await plugin.queue;
   assert.equal(read().active, "There.md");
+});
+
+test("an old file with another folder's number goes when sharing is off", async () => {
+  // Left by a crash, before the vault was restored or copied to this disk.
+  fs.writeFileSync(stateFile, JSON.stringify({ version: 1, active: "Old.md", updated: START - 1e6, folderId: "1" }));
+  const { plugin } = await start("A.md", { enabled: false });
+  await plugin.queue;
+  assert.ok(!exists());
 });
 
 test("notes in left-out folders are never named", async () => {
