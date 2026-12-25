@@ -67,7 +67,7 @@ The first beta of the native macOS app, a rewrite of the web version
 
 - Your Obsidian vault's graph drawn behind the desktop icons, on every Space and display,
   by the GPU (wgpu on Metal). No Node, local server or wallpaper host.
-- Vault reader with the web version's rules (wikilinks, aliases, tags, ignored paths),
+- Vault reader with the web version's rules (wikilinks, tags, ignored paths),
   checked against `parser.js` by parity tests. It watches the vault and updates the picture
   when notes change.
 - Layout engine on a background thread (force, rings, timeline, galaxy), with positions

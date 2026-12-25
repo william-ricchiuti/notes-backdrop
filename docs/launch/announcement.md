@@ -23,12 +23,12 @@ already cover the rename).
 > I made a small Mac app that draws your notes' link graph behind your desktop icons. Every
 > note is a point, every link a line, and the picture updates as you write.
 >
-> - Reads Obsidian vaults directly (wikilinks, aliases, tags), so Obsidian doesn't need to be
+> - Reads Obsidian vaults directly (wikilinks, tags), so Obsidian doesn't need to be
 >   open. Also Logseq, Dendron, Foam, Zettlr, org-roam and plain Markdown, or any folder
 >   (every file a dot linked to its folder).
 > - Five looks: Default (with presets), Night Sky, Aurora Lite, Ink & Paper and Pulse.
 > - Light: it draws only when something changes, and nothing while it's covered. About
->   52–55 MB of memory at idle on my M3 Pro.
+>   70 MB of memory at rest with my 2,600 notes, on an M3 Pro.
 > - Native Rust + wgpu menu-bar app. No browser, no Node, no local server, no wallpaper host.
 > - Optional Obsidian plugin that highlights the note you have open.
 >
@@ -65,11 +65,11 @@ It started as a web page: a Node server drawing the graph in a browser that a wa
 pinned to the desktop. It worked, but three programs had to run for one picture, and a
 browser redrawing all day is more than a wallpaper should cost. So I rewrote it as a small
 native Mac app in Rust that draws with the GPU and only when something changes. Covered by
-windows, it draws nothing. At idle it sits around 52–55 MB of memory.
+windows, it draws nothing. With my 2,600 notes it sits around 70 MB of memory.
 
 It ships with five looks: Default (with presets like Neon, Blueprint and Synthwave), Night
-Sky (notes as stars, tags as constellations), Aurora Lite, Ink & Paper (saving a note makes
-its ink bleed) and Pulse (saving a note sends light out along its links). An optional
+Sky (notes as stars, tags as constellations), Aurora Lite, Ink & Paper and Pulse. Motion is off until
+you turn it on; then saving a note makes the ink bleed, or sends light out along its links. An optional
 Obsidian plugin highlights the note you have open.
 
 Notes Backdrop is free and open source (MIT), for macOS 13 or later on Apple Silicon or
