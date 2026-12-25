@@ -156,6 +156,12 @@ impl LayoutGraph {
 
 }
 
+/// Whether a saved [x, y, vx, vy] can be used. One infinite number spreads through the
+/// forces to every node, and no layout comes near a million pixels.
+fn usable(p: &[f64; 4]) -> bool {
+    p[0].abs() < 1e6 && p[1].abs() < 1e6 && p[2].is_finite() && p[3].is_finite()
+}
+
 /// Starting state for a simulation: positions and velocities, plus how many nodes
 /// kept a previous position.
 pub struct Placement {
@@ -187,7 +193,7 @@ pub fn place(graph: &LayoutGraph, previous: &HashMap<String, [f64; 4]>, opts: &L
     let mut p = Placement { x: vec![f64::NAN; n], y: vec![f64::NAN; n], vx: vec![0.0; n], vy: vec![0.0; n], kept: 0 };
     let mut known = vec![false; n];
     for (i, id) in graph.id.iter().enumerate() {
-        if let Some(&[x, y, vx, vy]) = previous.get(id) {
+        if let Some(&[x, y, vx, vy]) = previous.get(id).filter(|p| usable(p)) {
             (p.x[i], p.y[i], p.vx[i], p.vy[i]) = (x, y, vx, vy);
             known[i] = true;
             p.kept += 1;

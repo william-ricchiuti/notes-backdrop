@@ -217,6 +217,26 @@ fn back_to_back_edits_settle_around_the_edits() {
 }
 
 #[test]
+fn a_broken_saved_position_does_not_spread() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("layout.json");
+    let g = notes(300);
+    let (engine, rx) = spawn(opts(), Some(&cache), 50);
+    engine.set_graph(g.clone());
+    let (good, ..) = settled_frame(&rx);
+    drop(engine);
+    let mut saved: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    saved["positions"]["N4"] = serde_json::json!([1e300, 0.0]);
+    fs::write(&cache, saved.to_string()).unwrap();
+    let (engine, rx) = spawn(opts(), Some(&cache), 50);
+    engine.set_graph(g);
+    let (f, ..) = settled_frame(&rx);
+    assert!(f.positions.iter().all(|p| p[0].abs() < 5000.0 && p[1].abs() < 5000.0));
+    let moved = moves(&good, &f);
+    assert_eq!(moved[moved.len() / 2], 0.0);
+}
+
+#[test]
 fn a_dead_layout_thread_is_noticed() {
     let engine = LayoutEngine::spawn(opts(), None, Duration::ZERO, |_| panic!("test: the layout thread dies")).expect("spawn layout thread");
     let start = Instant::now();

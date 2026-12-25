@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{LayoutGraph, LayoutOptions, PositionCache, Simulation, place};
+use super::{LayoutGraph, LayoutOptions, PositionCache, Simulation, place, usable};
 use crate::vault::Graph;
 
 /// Positions published by the engine.
@@ -140,6 +140,7 @@ impl Worker {
             .iter()
             .enumerate()
             .map(|(i, id)| (id.clone(), [sim.x[i], sim.y[i], sim.vx[i], sim.vy[i]]))
+            .filter(|(_, p)| usable(p))
             .collect()
     }
 
@@ -165,6 +166,7 @@ impl Worker {
                     .positions
                     .iter()
                     .map(|(id, &[x, y])| (id.clone(), [f64::from(x), f64::from(y), 0.0, 0.0]))
+                    .filter(|(_, p)| usable(p))
                     .collect();
                 c.fingerprints.iter().map(|(id, &fp)| (id.as_str(), fp)).collect()
             }
