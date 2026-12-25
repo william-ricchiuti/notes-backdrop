@@ -417,3 +417,77 @@ fn any_mix_of_edits_ends_in_a_finished_saved_picture() {
         assert!(again.settled && by_id(&again) == by_id(&last), "seed {seed}: a relaunch moved the notes");
     }
 }
+
+/// Hidden notes must not stay in the saved positions, whatever the engine was doing.
+#[test]
+fn hidden_notes_leave_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    make_vault(dir.path(), 60);
+    let full = graph_of(dir.path());
+    let without = |hide: fn(&str) -> bool| Graph {
+        nodes: full.nodes.iter().filter(|n| !hide(&n.id)).cloned().collect(),
+        links: full.links.iter().filter(|l| !hide(&l.source) && !hide(&l.target)).cloned().collect(),
+        ..Graph::default()
+    };
+    type Hide = fn(&str) -> bool;
+    for (name, hide) in [("one", (|id| id == "N7") as Hide), ("a tenth", |id| id.ends_with('3')), ("all", |_| true)] {
+        for settle_first in [true, false] {
+            let cache = dir.path().join(format!("layout-{name}-{settle_first}.json"));
+            let (tx, rx) = mpsc::channel();
+            let engine = LayoutEngine::spawn(opts(), Some(cache.clone()), Duration::from_millis(20), move |f| {
+                let _ = tx.send(f);
+            })
+            .unwrap();
+            assert!(engine.set_graph(full.clone()));
+            if settle_first {
+                settled_frame(&rx);
+            }
+            assert!(engine.set_graph(without(hide)));
+            let f = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(20)).ok()).find(|f| f.generation == 2 && f.settled);
+            assert!(!f.expect("a settled frame").ids.iter().any(|id| hide(id)));
+            let saved: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+            for part in ["positions", "fingerprints"] {
+                let left: Vec<&String> = saved[part].as_object().unwrap().keys().filter(|id| hide(id)).collect();
+                assert!(left.is_empty(), "{name}, settled first {settle_first}: {part} still has {left:?}");
+            }
+        }
+    }
+}
+
+/// The app deletes the saved positions when something is hidden while the folder is away:
+/// a run that settles just then must not write them again.
+#[test]
+fn a_stopped_engine_saves_nothing_more() {
+    let dir = tempfile::tempdir().unwrap();
+    make_vault(dir.path(), 60);
+    let g = graph_of(dir.path());
+    let cache = dir.path().join("layout.json");
+    let (tx, rx) = mpsc::channel();
+    let start = Instant::now();
+    let time = |stop_after: Option<Duration>| {
+        let _ = fs::remove_file(&cache);
+        let tx = tx.clone();
+        let engine = LayoutEngine::spawn(opts(), Some(cache.clone()), Duration::from_secs(9), move |f| {
+            let _ = tx.send(f);
+        })
+        .unwrap();
+        engine.set_graph(g.clone());
+        let t = start.elapsed();
+        match stop_after {
+            None => drop(settled_frame(&rx)),
+            Some(d) => std::thread::sleep(d),
+        }
+        let took = start.elapsed() - t;
+        engine.stop();
+        while rx.try_recv().is_ok() {}
+        took
+    };
+    let run = time(None);
+    // Stopped at moments around the end of the run.
+    for i in 0..20u32 {
+        time(Some(run * (90 + i) / 100));
+        let _ = fs::remove_file(&cache);
+        std::thread::sleep(Duration::from_millis(3));
+        assert!(!cache.exists(), "the stopped engine saved again");
+    }
+}

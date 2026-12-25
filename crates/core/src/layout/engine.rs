@@ -32,7 +32,7 @@ enum Cmd {
 
 pub struct LayoutEngine {
     tx: Sender<Cmd>,
-    _thread: thread::JoinHandle<()>,
+    thread: thread::JoinHandle<()>,
 }
 
 /// Alpha for a run: a full layout for a new graph, a gentle relax when most notes
@@ -58,7 +58,7 @@ impl LayoutEngine {
             lower_priority();
             Worker::new(opts, cache, publish_every, Box::new(on_frame)).run(rx);
         })?;
-        Ok(LayoutEngine { tx, _thread: thread })
+        Ok(LayoutEngine { tx, thread })
     }
 
     /// Lays out `graph`. False when the layout thread has died (a panic): nothing will
@@ -69,6 +69,13 @@ impl LayoutEngine {
 
     pub fn set_options(&self, opts: LayoutOptions) {
         let _ = self.tx.send(Cmd::Options(opts));
+    }
+
+    /// Ends the layout thread and waits for it (a batch of ticks at most, or one graph's
+    /// start), so it can't save its positions any more. Dropping the engine doesn't wait.
+    pub fn stop(self) {
+        drop(self.tx);
+        let _ = self.thread.join();
     }
 }
 

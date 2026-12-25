@@ -713,9 +713,10 @@ impl App {
         self.send_folder();
         self.set_vault_status(Some(status));
         self.vault_retry = Some(Instant::now() + VAULT_RETRY);
-        if self.hide_after.is_some() && self.shown.is_some() {
-            // The last picture still shows what was just hidden, and without the folder
-            // there is no telling which notes those are.
+        let holds_notes = self.shown.is_some() || !self.sent.is_empty() || (self.engine_cached && self.args.cache.exists());
+        if self.hide_after.is_some() && holds_notes {
+            // The last picture, one being laid out or the saved positions still hold what
+            // was just hidden, and without the folder there is no telling which notes those are.
             self.clear_picture();
         }
     }
@@ -726,7 +727,10 @@ impl App {
         eprintln!("[{:.0} ms] something was hidden while the folder is away: clearing the picture", self.ms());
         self.stop_bursts();
         self.shown = None;
-        self.engine = None;
+        // Waited for: a run that settles right now would save the old names again.
+        if let Some(engine) = self.engine.take() {
+            engine.stop();
+        }
         if self.engine_cached
             && let Err(e) = std::fs::remove_file(&self.args.cache)
             && e.kind() != std::io::ErrorKind::NotFound
