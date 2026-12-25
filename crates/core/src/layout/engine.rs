@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use super::{LayoutGraph, LayoutOptions, PositionCache, Simulation, place, usable};
+use super::{LayoutGraph, LayoutKind, LayoutOptions, PositionCache, Simulation, place, usable};
 use crate::vault::Graph;
 
 /// Positions published by the engine.
@@ -44,6 +44,7 @@ const MAX_TICKS: u64 = 600;
 /// A changed note with more links than this moves without taking its neighbours along:
 /// one new file in a big folder shouldn't lay out the whole folder again.
 const HUB_LINKS: usize = 32;
+const DAY_MS: f64 = 86_400_000.0;
 
 impl LayoutEngine {
     /// Starts the layout thread. `publish_every` limits how often moving frames are
@@ -76,6 +77,8 @@ impl LayoutEngine {
 
 struct Worker {
     opts: LayoutOptions,
+    /// The options' "now", and when they arrived: together they tell the time later.
+    clock: (f64, SystemTime),
     cache_path: Option<PathBuf>,
     /// Read at the start, while the folder is still being scanned; given up once used.
     cache: Option<PositionCache>,
@@ -95,6 +98,7 @@ impl Worker {
     fn new(opts: LayoutOptions, cache_path: Option<PathBuf>, publish_every: Duration, on_frame: Box<dyn Fn(LayoutFrame) + Send>) -> Self {
         let cache = cache_path.as_deref().and_then(PositionCache::load);
         Worker {
+            clock: (opts.now_ms, SystemTime::now()),
             opts,
             cache_path,
             cache,
@@ -123,7 +127,10 @@ impl Worker {
             } else {
                 match rx.recv_timeout(Duration::from_secs(3600)) {
                     Ok(c) => Some(c),
-                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.new_day();
+                        continue;
+                    }
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             };
@@ -147,6 +154,21 @@ impl Worker {
             .collect()
     }
 
+    /// Start of the current day (UTC). The timeline measures ages from here, so notes
+    /// drift left once a day, not a little on every save.
+    fn today(&self) -> f64 {
+        let passed = self.clock.1.elapsed().map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        ((self.clock.0 + passed) / DAY_MS).floor() * DAY_MS
+    }
+
+    /// Checked now and then while idle: a new day shifts every note on the timeline.
+    fn new_day(&mut self) {
+        if self.opts.kind == LayoutKind::Timeline && !self.graph.is_empty() && self.today() != self.opts.now_ms {
+            // The same graph, so the generation stays.
+            self.show(self.graph.clone());
+        }
+    }
+
     fn load_graph(&mut self, g: &Graph) {
         self.generation += 1;
         self.show(LayoutGraph::from_graph(g));
@@ -154,7 +176,8 @@ impl Worker {
 
     /// Makes `graph` the current one and starts the run it needs, if any.
     fn show(&mut self, graph: LayoutGraph) {
-        let fingerprints = graph.fingerprints();
+        self.opts.now_ms = self.today();
+        let fingerprints = graph.fingerprints(&self.opts);
         let mut previous = self.current();
         let cache = if previous.is_empty() {
             let on_disk = || self.cache_path.as_deref().and_then(PositionCache::load);
@@ -249,7 +272,9 @@ impl Worker {
 
     fn set_options(&mut self, opts: LayoutOptions) {
         let layout_changed = opts.kind != self.opts.kind || opts.cluster_by_tag != self.opts.cluster_by_tag;
+        self.clock = (opts.now_ms, SystemTime::now());
         self.opts = opts;
+        self.opts.now_ms = self.today();
         if !layout_changed || self.graph.is_empty() {
             return;
         }
@@ -258,6 +283,7 @@ impl Worker {
         let left = self.sim.as_ref().filter(|_| self.running).map_or(0.0, Simulation::alpha);
         let alpha = OPTIONS_ALPHA.max(left);
         self.sim = Some(Simulation::new(&self.graph, &self.opts, placement.x, placement.y, placement.vx, placement.vy, alpha));
+        self.fingerprints = self.graph.fingerprints(&self.opts);
         self.running = true;
     }
 

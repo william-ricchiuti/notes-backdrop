@@ -103,11 +103,8 @@ impl LayoutGraph {
             .nodes
             .iter()
             .zip(&degree)
-            .map(|(n, &d)| {
-                // A size override (file size) stands in for the link count.
-                let d = n.weight.unwrap_or(f64::from(d)).sqrt();
-                if n.ghost { 1.5 + d * 0.8 } else { 2.2 + d * 1.45 }
-            })
+            // A size override (file size) stands in for the link count.
+            .map(|(n, &d)| node_radius(n.weight.unwrap_or(f64::from(d)), n.ghost))
             .collect();
         LayoutGraph {
             id: g.nodes.iter().map(|n| n.id.clone()).collect(),
@@ -125,16 +122,32 @@ impl LayoutGraph {
     }
 
     /// Per-node fingerprint of what affects its place: tag, ghost flag and the ids it
-    /// links with. Comparing fingerprints tells which notes an edit touched.
-    pub fn fingerprints(&self) -> Vec<u64> {
+    /// links with, its size where that isn't just its link count, and its spot in time
+    /// on the timeline. Comparing fingerprints tells which notes an edit touched.
+    pub fn fingerprints(&self, opts: &LayoutOptions) -> Vec<u64> {
         use std::hash::{Hash, Hasher};
         let neighbours = self.neighbours();
+        // In steps of a few pixels, so a passing day moves only the notes it shifts.
+        let time_x = match targets::compute_targets(opts.kind, self, opts) {
+            Some((tx, _)) if opts.kind == LayoutKind::Timeline => tx,
+            _ => Vec::new(),
+        };
+        let sized = simulation::uses_radius(self.len());
         (0..self.len())
             .map(|i| {
                 let mut ids: Vec<&str> = neighbours[i].iter().map(|&j| self.id[j as usize].as_str()).collect();
                 ids.sort_unstable();
                 let mut h = rustc_hash::FxHasher::default();
                 (self.tag[i].as_deref(), self.ghost[i], ids).hash(&mut h);
+                // Only hashed when they say something, so positions saved before these
+                // were part of the fingerprint still match.
+                let size = self.radius[i].round() as i64;
+                if sized && size != node_radius(f64::from(self.degree[i]), self.ghost[i]).round() as i64 {
+                    size.hash(&mut h);
+                }
+                if let Some(x) = time_x.get(i) {
+                    ((x / TIME_STEP).round() as i64).hash(&mut h);
+                }
                 h.finish()
             })
             .collect()
@@ -155,6 +168,15 @@ impl LayoutGraph {
     }
 
 }
+
+/// Node radius for a link count (or the size standing in for it).
+fn node_radius(weight: f64, ghost: bool) -> f64 {
+    let d = weight.sqrt();
+    if ghost { 1.5 + d * 0.8 } else { 2.2 + d * 1.45 }
+}
+
+/// A note counts as moved in time once its timeline slot shifts this many pixels.
+const TIME_STEP: f64 = 4.0;
 
 /// Whether a saved [x, y, vx, vy] can be used. One infinite number spreads through the
 /// forces to every node, and no layout comes near a million pixels.

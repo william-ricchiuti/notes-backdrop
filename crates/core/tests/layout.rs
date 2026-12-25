@@ -247,6 +247,64 @@ fn a_new_file_in_a_big_folder_leaves_the_others_alone() {
 }
 
 #[test]
+fn timeline_follows_edits_and_days() {
+    const DAY: f64 = 86.4e6;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("layout.json");
+    // Midday, so the few seconds this takes don't reach the next day.
+    let now = 20_000.5 * DAY;
+    let o = LayoutOptions { kind: LayoutKind::Timeline, now_ms: now, ..opts() };
+    let mut g = notes(200);
+    for n in &mut g.nodes {
+        n.mtime = Some(now - 400.0 * DAY);
+    }
+    let (engine, rx) = spawn(o.clone(), Some(&cache), 50);
+    engine.set_graph(g.clone());
+    let from = settled_frame(&rx).0.positions[7][0];
+    g.nodes[7].mtime = Some(now);
+    engine.set_graph(g.clone());
+    let to = settled_frame(&rx).0.positions[7][0];
+    assert!(from < -300.0 && to > 300.0, "an old note edited today went from {from} to {to}");
+    drop(engine);
+
+    // Relaunched the same day: the saved picture at once. Ten days on: the note has aged.
+    let (engine, rx) = spawn(o.clone(), Some(&cache), 50);
+    engine.set_graph(g.clone());
+    assert_eq!(settled_frame(&rx).2, 1);
+    drop(engine);
+    let (engine, rx) = spawn(LayoutOptions { now_ms: now + 10.0 * DAY, ..o }, Some(&cache), 50);
+    engine.set_graph(g);
+    let aged = settled_frame(&rx).0.positions[7][0];
+    assert!(aged < to - 100.0, "ten days on the note is at {aged}, was {to}");
+}
+
+#[test]
+fn changing_node_sizes_makes_room_for_them() {
+    let g = notes(400);
+    let mut sized = g.clone();
+    for (i, n) in sized.nodes.iter_mut().enumerate() {
+        n.weight = Some((i % 60) as f64);
+    }
+    let radius = LayoutGraph::from_graph(&sized).radius;
+    let overlaps = |f: &LayoutFrame| {
+        let mut n = 0;
+        for i in 0..f.positions.len() {
+            for j in 0..i {
+                let (a, b) = (f.positions[i], f.positions[j]);
+                n += usize::from(f64::from((a[0] - b[0]).hypot(a[1] - b[1])) < radius[i] + radius[j]);
+            }
+        }
+        n
+    };
+    let (engine, rx) = spawn(opts(), None, 50);
+    engine.set_graph(g);
+    let stale = overlaps(&settled_frame(&rx).0);
+    engine.set_graph(sized);
+    let switched = overlaps(&settled_frame(&rx).0);
+    assert!(switched < stale / 2, "{stale} overlapping pairs before, {switched} after");
+}
+
+#[test]
 fn a_broken_saved_position_does_not_spread() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("layout.json");
