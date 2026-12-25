@@ -164,8 +164,8 @@ Pick a theme or preset in **Settings…**. You can save your own presets there t
 Settings are stored in `~/Library/Application Support/Notes Backdrop/config.json`, in the
 same format the web version used, so you can also edit the file by hand. The app watches it
 and applies changes when the file is saved. If a value can't be used, the rest still applies:
-Settings lists what was skipped, and it stays in the file. If the file isn't valid JSON, the app
-says which line is wrong and leaves it alone until it's fixed. If you choose a folder instead,
+Settings lists what was skipped, and it stays in the file. If the file isn't valid JSON, or its
+`ignorePaths` isn't a list of names, the app says what is wrong and leaves it alone until it's fixed. If you choose a folder instead,
 the broken file is kept as `config.broken-<time>.json`.
 
 Notable settings: accent and background colours and tag colours (for Default and its presets),
