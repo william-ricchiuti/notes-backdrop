@@ -87,7 +87,7 @@ pub fn dendron(dir: &Path) {
 /// `%20`, anchors), reference definitions, aliases, a duplicate basename, images, URLs,
 /// links in code, and `.foam/` (hidden, so its template is skipped).
 ///
-/// 6 notes; with ghosts 8 nodes and 12 links, without 6 nodes and 10 links.
+/// 6 notes; with ghosts 8 nodes and 10 links, without 6 nodes and 8 links.
 pub fn foam(dir: &Path) {
     w(dir, ".foam/templates/new-note.md", "[[template-link]]\n");
     w(dir, ".vscode/settings.json", "{}\n");

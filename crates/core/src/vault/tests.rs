@@ -263,3 +263,64 @@ fn accented_names_match_however_they_are_stored() {
         assert_eq!(g.links.len(), 3);
     }
 }
+
+#[test]
+fn a_link_leads_to_one_note() {
+    // The web version's table (test/links.test.js): the link, the note holding it, and the
+    // Index it must reach.
+    let rows = [
+        ("[[Projects/A/Index]]", "X.md", "Projects/A/Index"),
+        ("[[A/Index]]", "X.md", "Projects/A/Index"),
+        ("[[a/index]]", "X.md", "Projects/A/Index"),
+        ("[[/Projects/B/Index]]", "X.md", "Projects/B/Index"),
+        ("[[../A/Index]]", "Projects/B/X.md", "Projects/A/Index"),
+        ("[[./Index]]", "Projects/B/X.md", "Projects/B/Index"),
+        ("[[../../Index]]", "Projects/B/X.md", "./Index"),
+        ("[[A/Index]]", "Projects/X.md", "Projects/A/Index"),
+        ("[[Index]]", "Projects/B/X.md", "Projects/B/Index"),
+        ("[[index]]", "Projects/B/X.md", "Projects/B/Index"),
+        ("[[Index]]", "Other/X.md", "./Index"),
+        ("[[Nowhere/Index]]", "Other/X.md", "./Index"),
+    ];
+    for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+        for (link, holder, expected) in rows {
+            let d = tempfile::tempdir().unwrap();
+            for rel in ["Index.md", "Projects/A/Index.md", "Projects/B/Index.md"] {
+                note(d.path(), rel, "x");
+            }
+            note(d.path(), holder, link);
+            let g = Vault::scan(d.path(), opts(kind)).graph();
+            let to: Vec<_> = g.links.iter().map(|l| (l.source.as_str(), l.target.as_str())).collect();
+            assert_eq!(to, [("X", expected)], "{link} in {holder}, {kind:?}");
+        }
+        let d = tempfile::tempdir().unwrap();
+        note(d.path(), "P/X.md", "[[../Missing]] [[Missing]] [[Missing]]");
+        let g = Vault::scan(d.path(), opts(kind)).graph();
+        assert_eq!(ids(&g), ["Missing", "X"], "an unresolved link is shown by its name only");
+        assert_eq!(g.links.len(), 1);
+    }
+}
+
+#[test]
+fn many_notes_of_one_name_stay_cheap() {
+    // 3,000 folders with an Index, each linked from a note by name and by path.
+    let entry = |rel: String, links: Vec<String>| Entry {
+        path: Path::new("/v").join(&rel),
+        basename: rel.rsplit('/').next().unwrap().trim_end_matches(".md").to_string(),
+        mtime_ms: 1.0,
+        tags: Vec::new(),
+        wikilinks: links,
+        size: 1,
+        extra: None,
+    };
+    let mut entries = Vec::new();
+    for i in 0..3000 {
+        entries.push(entry(format!("a/p{i}/Index.md"), vec![]));
+        entries.push(entry(format!("a/p{i}/n{i}.md"), vec!["Index".into(), "p7/Index".into(), "gone/Index".into()]));
+    }
+    let started = std::time::Instant::now();
+    let g = materialize(&entries, Path::new("/v"), &GraphOptions::default());
+    // Its own Index (found twice), and the one in p7.
+    assert_eq!(g.links.len(), 2 * 3000 - 1);
+    assert!(started.elapsed().as_secs_f64() < 5.0, "{:?}", started.elapsed());
+}

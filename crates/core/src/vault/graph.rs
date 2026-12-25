@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde::{Serialize, Serializer};
 
+use super::names::{NameIndex, strip_dots};
 use super::parse::is_drawing;
 use super::scan::{Entry, fold, nfc, relative};
 
@@ -161,26 +162,21 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
     }
 
     // Everything below works on node indices; strings are only built for the output.
-    let mut by_basename: HashMap<Cow<str>, Vec<u32>> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
-    let mut by_lower: HashMap<String, Vec<u32>> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
-    let mut by_rel: HashMap<String, u32> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
+    let mut names = NameIndex::with_capacity(raw.len());
     let mut nodes: Vec<Node> = Vec::with_capacity(raw.len());
     let mut discovered_tags: BTreeMap<String, usize> = BTreeMap::new();
     let mut tag_names = TagNames::default();
     let mut tagged = 0;
     let sep = std::path::MAIN_SEPARATOR;
-    for (i, e) in raw.iter().enumerate() {
-        let i = i as u32;
+    for e in &raw {
         let id = note_id(e, root, &duplicated);
-        by_basename.entry(nfc(&e.basename)).or_default().push(i);
-        by_lower.entry(fold(&e.basename)).or_default().push(i);
         let rel = rel_of(e);
         let folder = match rel.find(sep) {
             Some(idx) if idx > 0 => Some(rel[..idx].to_string()),
             _ => None,
         };
         let rel = if sep == '/' { rel } else { rel.replace(sep, "/") };
-        by_rel.insert(fold(rel.strip_suffix(".md").unwrap_or(&rel)), i);
+        names.add(&e.basename, rel.strip_suffix(".md").unwrap_or(&rel));
         let tags = tag_names.of(&e.tags);
         if !tags.is_empty() {
             tagged += 1;
@@ -200,69 +196,31 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
         });
     }
 
-    // [[link]] resolution order: exact basename, then a vault-relative path
-    // ([[Folder/Note]]), then the last path segment, then case-insensitively. Accents
-    // match however the file name stores them.
-    let resolve = |target: &str| -> Option<&[u32]> {
-        let target = nfc(target);
-        let target = target.as_ref();
-        if let Some(v) = by_basename.get(target) {
-            return Some(v);
-        }
-        if target.contains('/') {
-            if let Some(i) = by_rel.get(&fold(target.trim_start_matches('/'))) {
-                return Some(std::slice::from_ref(i));
-            }
-            let last = &target[target.rfind('/').unwrap() + 1..];
-            if let Some(v) = by_basename.get(last) {
-                return Some(v);
-            }
-            if let Some(v) = by_lower.get(&fold(last)) {
-                return Some(v);
-            }
-        }
-        by_lower.get(&fold(target)).map(Vec::as_slice)
-    };
+    names.sort();
 
-    // Ids of notes and ghosts, for links that name an id directly (and ghost reuse).
-    let mut by_id: HashMap<String, u32> =
-        nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i as u32)).collect();
+    // Unresolved links by name, so each gets one node.
+    let mut ghosts: HashMap<Cow<str>, u32> = HashMap::default();
     let mut pairs: Vec<(u32, u32)> = Vec::new();
     let mut seen: HashSet<(u32, u32)> = HashSet::default();
     for (source, e) in raw.iter().enumerate() {
         let source = source as u32;
         for target in &e.wikilinks {
-            let resolved: &[u32] = match resolve(target) {
-                Some(v) => v,
-                None => match by_id.get(nfc(target).as_ref()) {
-                    Some(i) => std::slice::from_ref(i),
-                    None => &[],
-                },
-            };
-            if resolved.is_empty() {
-                if opts.show_unresolved_links && !target.is_empty() && !is_drawing(target) {
-                    let ghost = nodes.len() as u32;
-                    by_id.insert(nfc(target).into_owned(), ghost);
-                    nodes.push(Node {
-                        id: target.clone(),
-                        label: None,
-                        tag: None,
-                        tags: None,
-                        mtime: None,
-                        folder: None,
-                        ghost: true,
-                        weight: None,
-                    });
-                    if seen.insert((source, ghost)) {
-                        pairs.push((source, ghost));
+            let t = match names.resolve(target, source) {
+                Some(t) => t,
+                None => {
+                    // Shown under its name, without any ./ or ../.
+                    let name = strip_dots(target);
+                    if !opts.show_unresolved_links || name.is_empty() || is_drawing(name) {
+                        continue;
                     }
+                    *ghosts.entry(nfc(name)).or_insert_with(|| {
+                        nodes.push(Node { id: name.to_string(), ghost: true, ..Node::default() });
+                        nodes.len() as u32 - 1
+                    })
                 }
-                continue;
-            }
-            for &t in resolved {
-                if t != source && seen.insert((source, t)) {
-                    pairs.push((source, t));
-                }
+            };
+            if t != source && seen.insert((source, t)) {
+                pairs.push((source, t));
             }
         }
     }

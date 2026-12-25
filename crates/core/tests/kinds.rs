@@ -98,12 +98,13 @@ fn dendron() {
 
 #[test]
 fn foam() {
-    let g = check(fixtures::foam, SourceKind::Notes, 6, (8, 12), (6, 10));
+    let g = check(fixtures::foam, SourceKind::Notes, 6, (8, 10), (6, 8));
     assert!(g.nodes.iter().all(|n| n.id != "template-link" && n.id != "in-code" && n.id != "not-there"));
     assert!(linked(&g, "getting-started", "with space"), "angle brackets and %20");
     assert!(linked(&g, "project-a", "getting-started"), "alias");
     assert!(linked(&g, "project-a", "nowhere") && node(&g, "nowhere").ghost);
-    assert!(linked(&g, "projects/inbox", "./inbox"));
+    assert!(linked(&g, "with space", "./inbox") && !linked(&g, "with space", "projects/inbox"), "one note per link");
+    assert!(!linked(&g, "projects/inbox", "./inbox"), "the note itself is the nearest one of its name");
     assert_eq!(node(&g, "getting-started").label.as_deref(), Some("Getting Started"));
     assert_eq!(g.tagged, 2);
 }

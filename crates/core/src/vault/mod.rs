@@ -8,6 +8,7 @@ mod graph;
 mod guard;
 mod hidden;
 mod kind;
+mod names;
 mod parse;
 mod sample;
 mod scan;
