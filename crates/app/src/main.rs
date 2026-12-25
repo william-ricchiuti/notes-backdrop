@@ -48,7 +48,7 @@ use settings::{FolderInfo, SettingsWindow};
 use tray_icon::menu::MenuEvent;
 use vw_render::{
     Ambient, EditBurst, FramingOptions, Gpu, Look, LookContext, SceneStyle, Theme, WallpaperRenderer, derive_look, preferred_format,
-    render_rgba, write_png,
+    render_rgba, same_picture, write_png,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
@@ -778,22 +778,28 @@ impl App {
                 self.pick_when_drawn = true;
             }
         }
+        let same;
         self.shown = Some(match self.shown.take() {
             // Another frame of the graph on screen: only the positions move.
-            Some(s) if s.generation == frame.generation => Shown { positions: frame.positions, ..s },
+            Some(s) if s.generation == frame.generation => {
+                same = s.positions == frame.positions;
+                Shown { positions: frame.positions, ..s }
+            }
             old => {
                 let (graph, layout) = (self.sent[0].0.clone(), self.sent[0].1.clone());
-                // The look only depends on the graph and config: reuse it while the
-                // notes and links are the same.
-                let look = match old {
-                    Some(s) if s.layout.id == layout.id && s.layout.links == layout.links => s.look,
-                    _ => self.look_for(&graph, &layout),
-                };
+                // A new graph always gets a new look: tags, dates and sizes count too,
+                // not only the notes and links.
+                let look = self.look_for(&graph, &layout);
+                same = old.is_some_and(|s| same_picture((&s.layout, &s.look, &s.positions), (&layout, &look, &frame.positions)));
                 Shown { generation: frame.generation, graph, layout, look, positions: frame.positions }
             }
         });
         self.send_tags();
-        self.invalidate_scene();
+        // Most saves change nothing you can see: leave the picture alone then. A screen
+        // still owed a drawing stays marked, and the first-run picker waits for one.
+        if !same || self.pick_when_drawn {
+            self.invalidate_scene();
+        }
         self.start_bursts(frame.generation);
     }
 

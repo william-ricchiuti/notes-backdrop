@@ -32,7 +32,7 @@ use bytemuck::{Pod, Zeroable};
 
 pub use burst::{BakedActor, BakedBurst, BurstActor, BurstInstance, BurstKey, BurstKind, BurstRenderer, EditBurst};
 pub use framing::{Framing, FramingMode, FramingOptions, OuterRing, SafeArea};
-pub use look::{LabelPick, Look, LookContext, derive_look};
+pub use look::{LabelPick, Look, LookContext, derive_look, same_picture};
 pub use scene::{BgMode, EdgeStyle, SceneData, SceneStyle, build_scene, parse_hex, style_from_config, tag_color};
 pub use theme::{Ambient, Theme};
 pub use text::{Anchor, FontFamily, TextItem, TextRenderer, TextStyle};

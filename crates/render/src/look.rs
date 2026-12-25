@@ -157,6 +157,16 @@ fn tuning(cfg: &Config, nodes: usize, links: usize) -> Tuning {
     }
 }
 
+/// Whether two graphs, with their looks and positions, draw exactly the same picture (for
+/// the same config and screen). True for most saves, which only change a note's time.
+pub fn same_picture(old: (&LayoutGraph, &Look, &[[f32; 2]]), new: (&LayoutGraph, &Look, &[[f32; 2]])) -> bool {
+    // Named one by one, so a new field has to be thought about here. The scene never
+    // reads `mtime`: age and recency reach it as colours and labels, in the look.
+    let LayoutGraph { id, tag, ghost, mtime: _, links, degree, radius } = old.0;
+    let n = new.0;
+    *id == n.id && *tag == n.tag && *ghost == n.ghost && *links == n.links && *degree == n.degree && *radius == n.radius && old.1 == new.1 && old.2 == new.2
+}
+
 /// Derives the look. `graph` and `layout` describe the same graph in the same node
 /// order (`LayoutGraph::from_graph(graph)`).
 pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &LookContext) -> Look {
@@ -583,6 +593,34 @@ mod tests {
     }
 
     const ACCENT: &str = "#7c5cff";
+
+    /// The graph as saved again with one change, compared with the picture before it.
+    fn redraws(cfg: &Config, edit: impl Fn(&mut Graph)) -> bool {
+        let (old, mut new) = (sample(), sample());
+        edit(&mut new);
+        let (a, b) = (LayoutGraph::from_graph(&old), LayoutGraph::from_graph(&new));
+        assert_eq!((&a.id, &a.links), (&b.id, &b.links), "an edit that keeps the notes and links");
+        let pos = vec![[1.0, 2.0]; a.len()];
+        !same_picture((&a, &look_with(&old, cfg, false), &pos), (&b, &look_with(&new, cfg, false), &pos))
+    }
+
+    #[test]
+    fn an_edit_redraws_only_when_the_picture_changes() {
+        let plain = Config::default();
+        let saved = |g: &mut Graph| g.nodes[4].mtime = Some(NOW);
+        assert!(!redraws(&plain, |_| ()), "nothing changed");
+        assert!(!redraws(&plain, saved), "a save under tag colours looks the same");
+        for mode in [NodeColorMode::Age, NodeColorMode::Recency] {
+            assert!(redraws(&Config { node_color_mode: mode, ..Config::default() }, saved), "{mode:?}: a save changes the colour");
+        }
+        let palette = Config { tag_colors: [("beta".to_string(), "#ff0000".to_string())].into(), ..Config::default() };
+        assert!(redraws(&palette, |g| g.nodes[6].tag = Some("beta".into())), "a new tag changes the colour");
+        assert!(redraws(&plain, |g| g.nodes[1].weight = Some(400.0)), "a bigger file is a bigger dot");
+        let g = sample();
+        let (l, look) = (LayoutGraph::from_graph(&g), look(&plain));
+        let (a, b) = (vec![[0.0; 2]; l.len()], vec![[1.0; 2]; l.len()]);
+        assert!(!same_picture((&l, &look, &a), (&l, &look, &b)), "moved notes redraw");
+    }
 
     #[test]
     fn default_tag_mode_uses_accent_for_everyone() {
