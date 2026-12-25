@@ -68,6 +68,8 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 - One new file in a big folder no longer moves everything.
 - The Timeline layout moves an edited note to today, and older notes back as days pass. It
   settles once from its old places after the update.
+- With dots sized by file size, big ones get room instead of covering their neighbours. This
+  picture settles once after the update too.
 - No more rings in dark gradients, coloured fog on light backgrounds, or palette colours too dark
   to see.
 - Labels stay readable under a strong glow, and Chinese, Japanese and Korean labels no longer
