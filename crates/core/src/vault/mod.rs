@@ -14,7 +14,7 @@ mod sample;
 mod scan;
 mod watch;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -67,6 +67,9 @@ pub struct Vault {
     hidden: hidden::HiddenNames,
     /// The last walk stopped at the file cap.
     capped: bool,
+    /// How often `prune_missing` ran.
+    #[cfg(test)]
+    sweeps: usize,
 }
 
 impl Vault {
@@ -89,10 +92,21 @@ impl Vault {
         if walk.capped {
             eprintln!("note: more than {} files in {}; showing the first ones", guard.max_files, root.display());
         }
-        let entries = parse_all(opts.kind, &root, &walk.files).into_iter().map(|e| (e.path.clone(), e)).collect();
+        let entries: HashMap<PathBuf, Entry> =
+            parse_all(opts.kind, &root, &walk.files).into_iter().map(|e| (e.path.clone(), e)).collect();
         let mut hidden = hidden::HiddenNames::default();
         hidden.add(&root, walk.ignored, opts.kind, &guard);
-        Vault { root, opts, reason, guard, entries, hidden, capped: walk.capped }
+        Vault {
+            root,
+            opts,
+            reason,
+            guard,
+            entries,
+            hidden,
+            capped: walk.capped,
+            #[cfg(test)]
+            sweeps: 0,
+        }
     }
 
     /// The kind the folder is read as (never `Auto`).
@@ -158,43 +172,40 @@ impl Vault {
         !self.opts.kind.guarded() || self.entries.len() < self.guard.max_files
     }
 
+    /// Whether nothing in the folder `dir` below the root is ever held.
+    fn left_out(&self, dir: &Path) -> bool {
+        has_hidden_segment(&self.root, dir)
+            || is_ignored(&self.root, dir, &self.opts.ignore_paths)
+            || (self.opts.kind.guarded() && scan::guard_skips(&self.root, dir, &self.guard))
+    }
+
     /// Brings the entries for these paths up to date with the disk, whatever happened
     /// to them (created, edited, deleted, renamed, or a folder moved). Returns true when
     /// anything that affects the graph changed.
     pub fn refresh_paths(&mut self, paths: &[PathBuf]) -> bool {
+        // Something about the root itself (its attributes, a tag, a replaced folder).
+        if paths.contains(&self.root) {
+            return self.rescan();
+        }
         let mut changed = self.note_hidden(paths);
         let mut reparse: Vec<PathBuf> = Vec::new();
-        // macOS reports a moved folder by its new name only, so a folder event or a
-        // vanished path means some notes we hold may be gone without their own event.
-        let mut prune = false;
+        // Folders and vanished paths: everything held at or under them is dropped, then
+        // the folders are read again.
+        let mut stale: HashSet<&Path> = HashSet::new();
+        let mut dirs: Vec<&Path> = Vec::new();
+        // macOS reports a moved folder by its new name only, so a folder event means
+        // some notes we hold may be gone without their own event.
+        let mut folder_event = false;
         for path in paths {
             if path.strip_prefix(&self.root).is_err() {
                 continue;
             }
             match std::fs::symlink_metadata(path) {
                 Ok(meta) if meta.is_dir() => {
-                    // A folder appeared or was moved in: drop what we had under it and
-                    // rescan it, unless the folder itself is hidden or ignored.
-                    prune = true;
-                    changed |= self.remove_under(path);
-                    let hidden = has_hidden_segment(&self.root, path)
-                        || is_ignored(&self.root, path, &self.opts.ignore_paths)
-                        || (self.opts.kind.guarded() && scan::guard_skips(&self.root, path, &self.guard));
-                    if !hidden {
-                        let walk = scan::collect_files(
-                            &self.root,
-                            path,
-                            &self.opts.ignore_paths,
-                            self.opts.kind,
-                            &self.guard,
-                            self.entries.len() + reparse.len(),
-                        );
-                        if walk.capped && !self.capped {
-                            self.capped = true;
-                            changed = true;
-                        }
-                        changed |= self.hidden.add(&self.root, walk.ignored, self.opts.kind, &self.guard);
-                        reparse.extend(walk.files);
+                    folder_event = true;
+                    stale.insert(path);
+                    if !self.left_out(path) {
+                        dirs.push(path);
                     }
                 }
                 Ok(meta) if meta.is_file() => {
@@ -202,33 +213,57 @@ impl Vault {
                         reparse.push(path.clone());
                     }
                 }
-                // Gone (or a symlink, which is never followed): forget it and anything
-                // that lived under it.
+                // Gone (or a symlink, which is never followed). Nothing is held under a
+                // hidden name, and those come and go all the time (`.git`, temp files).
                 _ => {
-                    prune = true;
-                    changed |= self.entries.remove(path).is_some();
-                    changed |= self.remove_under(path);
+                    if !has_hidden_segment(&self.root, path) {
+                        stale.insert(path);
+                    }
                 }
             }
         }
-        if prune {
-            changed |= self.prune_missing();
+
+        let mut dropped: HashMap<PathBuf, Entry> = HashMap::new();
+        if !stale.is_empty() {
+            // One pass however many paths there are: deleting a big folder names every file.
+            dropped = self.entries.extract_if(|p, _| p.ancestors().any(|a| stale.contains(a))).collect();
         }
-        for entry in parse_all(self.opts.kind, &self.root, &reparse) {
-            let known = self.entries.contains_key(&entry.path);
-            if !known && !self.room() {
+        if folder_event {
+            dropped.extend(self.prune_missing());
+        }
+
+        let mut full = false;
+        // The outermost folders: a walk covers the ones inside.
+        for dir in dirs.iter().filter(|d| !d.ancestors().skip(1).any(|a| stale.contains(a))) {
+            let already = self.entries.len() + reparse.len();
+            let walk = scan::collect_files(&self.root, dir, &self.opts.ignore_paths, self.opts.kind, &self.guard, already);
+            full |= walk.capped;
+            changed |= self.hidden.add(&self.root, walk.ignored, self.opts.kind, &self.guard);
+            reparse.extend(walk.files);
+        }
+        reparse.sort_unstable();
+        reparse.dedup();
+
+        let fresh = parse_all(self.opts.kind, &self.root, &reparse);
+        for entry in fresh {
+            let was = dropped.remove(&entry.path);
+            let differs = match was.as_ref().or_else(|| self.entries.get(&entry.path)) {
+                Some(prev) => *prev != entry,
                 // A new file past the cap: left out, as the full walk would.
-                if !self.capped {
-                    self.capped = true;
-                    changed = true;
+                None if !self.room() => {
+                    full = true;
+                    continue;
                 }
-                continue;
-            }
-            let differs = self.entries.get(&entry.path).is_none_or(|prev| *prev != entry);
-            if differs {
-                self.entries.insert(entry.path.clone(), entry);
-                changed = true;
-            }
+                None => true,
+            };
+            changed |= differs;
+            self.entries.insert(entry.path.clone(), entry);
+        }
+        changed |= !dropped.is_empty();
+
+        if full && !self.capped {
+            self.capped = true;
+            changed = true;
         }
         changed
     }
@@ -236,13 +271,21 @@ impl Vault {
     /// Full rescan, for when the OS says events were dropped.
     pub fn rescan(&mut self) -> bool {
         // Same kind as before: detection runs once per open, not on every rescan.
-        let fresh = Vault::scan_with(self.root.clone(), self.opts.clone(), self.guard.clone());
-        let changed =
-            fresh.entries != self.entries || fresh.capped != self.capped || fresh.hidden != self.hidden;
-        self.entries = fresh.entries;
-        self.hidden = fresh.hidden;
+        let mut fresh = Vault::scan_with(self.root.clone(), self.opts.clone(), self.guard.clone());
+        let mut old = std::mem::take(&mut self.entries);
+        // The folder went away: an empty or partial scan says nothing about the notes.
+        if std::fs::read_dir(&self.root).is_err() {
+            self.entries = old;
+            return false;
+        }
+        let mut changed = fresh.capped != self.capped || fresh.hidden != self.hidden;
+        for (path, entry) in &fresh.entries {
+            changed |= old.remove(path).is_none_or(|prev| prev != *entry);
+        }
+        self.entries = std::mem::take(&mut fresh.entries);
+        self.hidden = std::mem::take(&mut fresh.hidden);
         self.capped = fresh.capped;
-        changed
+        changed || !old.is_empty()
     }
 
     /// Learns the names of ignored notes among `paths`: a note made in a hidden folder may
@@ -260,20 +303,19 @@ impl Vault {
         self.hidden.add(&self.root, ignored, self.opts.kind, &self.guard)
     }
 
-    /// Drops entries whose file no longer exists.
-    fn prune_missing(&mut self) -> bool {
-        let missing: Vec<PathBuf> =
-            self.entries.par_iter().filter(|(p, _)| !p.is_file()).map(|(p, _)| p.clone()).collect();
-        for p in &missing {
-            self.entries.remove(p);
+    /// Takes out the entries whose folder no longer exists.
+    fn prune_missing(&mut self) -> Vec<(PathBuf, Entry)> {
+        #[cfg(test)]
+        {
+            self.sweeps += 1;
         }
-        !missing.is_empty()
-    }
-
-    fn remove_under(&mut self, dir: &Path) -> bool {
-        let before = self.entries.len();
-        self.entries.retain(|p, _| !(p != dir && p.starts_with(dir)));
-        self.entries.len() != before
+        let folders: HashSet<&Path> = self.entries.keys().filter_map(|p| p.parent()).collect();
+        let missing: HashSet<PathBuf> =
+            folders.into_par_iter().filter(|d| !d.is_dir()).map(Path::to_path_buf).collect();
+        if missing.is_empty() {
+            return Vec::new();
+        }
+        self.entries.extract_if(|p, _| p.parent().is_some_and(|d| missing.contains(d))).collect()
     }
 }
 

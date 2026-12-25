@@ -324,3 +324,95 @@ fn many_notes_of_one_name_stay_cheap() {
     assert_eq!(g.links.len(), 2 * 3000 - 1);
     assert!(started.elapsed().as_secs_f64() < 5.0, "{:?}", started.elapsed());
 }
+
+#[test]
+fn an_event_on_the_root_itself_keeps_the_notes() {
+    let d = tempfile::tempdir().unwrap();
+    for n in ["a.md", "b.md", "sub/c.md"] {
+        write(d.path(), n, 1);
+    }
+    let root = d.path().to_path_buf();
+    for o in [VaultOptions::default(), VaultOptions { ignore_paths: vec!["private".into()], ..VaultOptions::default() }, opts(SourceKind::Folder)] {
+        let mut v = Vault::scan(&root, o);
+        assert!(!v.refresh_paths(std::slice::from_ref(&root)));
+        assert_eq!(v.len(), 3);
+        write(&root, "sub/d.md", 1);
+        assert!(v.refresh_paths(std::slice::from_ref(&root)), "it is read again");
+        assert_eq!(v.len(), 4);
+        fs::remove_file(root.join("sub/d.md")).unwrap();
+    }
+}
+
+#[test]
+fn a_rescan_of_a_missing_folder_keeps_the_notes() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("vault");
+    write(&root, "a.md", 1);
+    let mut v = Vault::scan(&root, VaultOptions::default());
+    fs::rename(&root, d.path().join("elsewhere")).unwrap();
+    assert!(!v.rescan());
+    assert_eq!(v.len(), 1);
+}
+
+#[test]
+fn a_folder_event_with_nothing_new_changes_nothing() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "sub/a.md", 1);
+    write(d.path(), "sub/deep/b.md", 1);
+    let sub = d.path().join("sub");
+    let mut v = Vault::scan(d.path(), VaultOptions::default());
+    let batch = [sub.clone(), sub.join("deep"), sub.join("a.md")];
+    assert!(!v.refresh_paths(&batch));
+    assert_eq!(v.len(), 2);
+    write(d.path(), "sub/deep/c.md", 1);
+    fs::remove_file(sub.join("a.md")).unwrap();
+    assert!(v.refresh_paths(&batch));
+    assert_eq!(v.len(), 2);
+    // Moved away with only its new name reported.
+    fs::rename(&sub, d.path().join("moved")).unwrap();
+    assert!(v.refresh_paths(&[d.path().join("moved")]));
+    let mut names: Vec<_> = v.paths().map(|p| p.strip_prefix(d.path()).unwrap().to_path_buf()).collect();
+    names.sort();
+    assert_eq!(names, [Path::new("moved/deep/b.md"), Path::new("moved/deep/c.md")]);
+    // Into a hidden folder: gone from the graph.
+    fs::create_dir(d.path().join(".trash")).unwrap();
+    fs::rename(d.path().join("moved"), d.path().join(".trash/moved")).unwrap();
+    assert!(v.refresh_paths(&[d.path().join(".trash/moved")]));
+    assert!(v.is_empty());
+}
+
+/// Every write of the Obsidian plugin's state file ends in a vanished temp file, and git
+/// and editors leave plenty of those too. None of them is worth a look at every note.
+#[test]
+fn vanished_temp_files_do_not_check_every_note() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "a.md", 1);
+    write(d.path(), ".obsidian/plugins/notes-backdrop/state.json", 1);
+    let plugin = d.path().join(".obsidian/plugins/notes-backdrop");
+    let mut v = Vault::scan(d.path(), VaultOptions::default());
+    assert!(!v.refresh_paths(&[plugin.join("state.json"), plugin.join("state.json.tmp"), d.path().join("a.md~")]));
+    assert_eq!(v.sweeps, 0);
+    assert!(!v.refresh_paths(&[plugin]));
+    assert_eq!(v.sweeps, 1, "a folder may have been moved there");
+}
+
+#[test]
+fn mass_deletes_take_one_pass() {
+    // Nothing here is on disk, so every path has vanished; the entries are made up.
+    let d = tempfile::tempdir().unwrap();
+    let mut v = Vault::scan(d.path(), VaultOptions::default());
+    write(d.path(), "seed.md", 1);
+    let seed = parse_entry(&d.path().join("seed.md")).unwrap();
+    for i in 0..20_000 {
+        let path = d.path().join(format!("folder{}/note{i}.md", i % 50));
+        v.entries.insert(path.clone(), Entry { path, ..seed.clone() });
+    }
+    let gone: Vec<PathBuf> = (0..5_000).map(|i| d.path().join(format!("folder{}/note{i}.md", i % 50))).collect();
+    let start = std::time::Instant::now();
+    assert!(v.refresh_paths(&gone));
+    let took = start.elapsed();
+    assert_eq!(v.len(), 15_000);
+    assert_eq!(v.sweeps, 0);
+    // One pass per path took 10 s and more here; one pass in all takes milliseconds.
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+}

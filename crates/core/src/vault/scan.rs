@@ -113,10 +113,11 @@ pub fn is_ignored(root: &Path, path: &Path, patterns: &[String]) -> bool {
     !patterns.is_empty() && IgnoreList::new(root, patterns).hides(root, path)
 }
 
-/// True when any segment of the path below the root starts with ".".
+/// True when any segment of the path below the root starts with ".". The root itself
+/// isn't hidden, whatever it is called.
 pub fn has_hidden_segment(root: &Path, path: &Path) -> bool {
     match relative(root, path) {
-        None => true,
+        None => path != root,
         Some(rel) => rel.split(std::path::MAIN_SEPARATOR).any(|seg| seg.starts_with('.')),
     }
 }
