@@ -462,6 +462,10 @@ struct App {
     vault_retry: Option<Instant>,
     /// The menu's status line says something about the vault (cleared once it loads).
     vault_status: bool,
+    /// `ignorePaths` just hid something that may still be on screen, in graphs up to this
+    /// layout generation: newer ones are drawn even while paused, and until one arrives a
+    /// folder that can't be read shows nothing instead of its last picture.
+    hide_after: Option<u64>,
     /// First run: the folder picker opens once the sample graph has settled and been
     /// drawn, so the panel sits over a finished picture instead of an empty desktop.
     first_run_pick: bool,
@@ -552,6 +556,7 @@ impl App {
         self.sent.clear();
         self.sent_base = 0;
         self.pending_edits.clear();
+        self.hide_after = self.hide_after.map(|_| 0);
         if let Some(s) = &mut self.shown {
             s.generation = 0;
         }
@@ -687,6 +692,28 @@ impl App {
         self.send_folder();
         self.set_vault_status(Some(status));
         self.vault_retry = Some(Instant::now() + VAULT_RETRY);
+        if self.hide_after.is_some() && self.shown.is_some() {
+            // The last picture still shows what was just hidden, and without the folder
+            // there is no telling which notes those are.
+            self.clear_picture();
+        }
+    }
+
+    /// Takes the notes off the screen, out of the layout engine and out of its saved
+    /// positions (which hold note names). A readable folder brings the picture back.
+    fn clear_picture(&mut self) {
+        eprintln!("[{:.0} ms] something was hidden while the folder is away: clearing the picture", self.ms());
+        self.stop_bursts();
+        self.shown = None;
+        self.engine = None;
+        if self.engine_cached
+            && let Err(e) = std::fs::remove_file(&self.args.cache)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("layout cache: {e}");
+        }
+        self.use_engine(self.engine_cached);
+        self.redraw_scene();
     }
 
     /// The vault is missing and a volume mounted, or the retry timer is due.
@@ -784,6 +811,11 @@ impl App {
                 self.pick_when_drawn = true;
             }
         }
+        // A folder was hidden: its notes must go now, not when the wallpaper is unpaused.
+        let hiding = self.hide_after.is_some_and(|g| frame.generation > g);
+        if hiding && frame.settled {
+            self.hide_after = None;
+        }
         let same;
         self.shown = Some(match self.shown.take() {
             // Another frame of the graph on screen: only the positions move.
@@ -803,7 +835,9 @@ impl App {
         self.send_tags();
         // Most saves change nothing you can see: leave the picture alone then. A screen
         // still owed a drawing stays marked, and the first-run picker waits for one.
-        if !same || self.pick_when_drawn {
+        if hiding {
+            self.redraw_scene();
+        } else if !same || self.pick_when_drawn {
             self.invalidate_scene();
         }
         self.start_bursts(frame.generation);
@@ -880,6 +914,9 @@ impl App {
             let look = self.look_for(&s.graph, &s.layout);
             self.shown = Some(Shown { look, ..s });
         }
+        if rules::hides_more(&old.ignore_paths, &self.cfg.ignore_paths) {
+            self.hide_after = Some(self.sent_base + self.sent.len() as u64);
+        }
         if vault_changed {
             // A background reload never pops the folder picker; the menu says what to do.
             self.open_vault_or_ask(false);
@@ -939,9 +976,13 @@ impl App {
     }
 
     fn invalidate_scene(&mut self) {
-        if self.paused {
-            return;
+        if !self.paused {
+            self.redraw_scene();
         }
+    }
+
+    /// Redraws every screen, paused or not.
+    fn redraw_scene(&mut self) {
         for s in &mut self.screens {
             s.scene_dirty = true;
             s.frame_dirty = true;
@@ -1729,6 +1770,7 @@ fn main() {
         vault_gen: 0,
         vault_retry: None,
         vault_status: false,
+        hide_after: None,
         first_run_pick: false,
         pick_when_drawn: false,
         _config_watcher: None,
