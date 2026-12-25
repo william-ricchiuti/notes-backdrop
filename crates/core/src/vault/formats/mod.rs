@@ -21,7 +21,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use super::graph::{Graph, GraphOptions, Link, Node, TagNames};
 use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks, is_drawing};
-use super::scan::{Entry, decode};
+use super::scan::{Entry, decode, fold, nfc};
 
 /// Notes over this size are read only up to it.
 pub const MAX_NOTE_BYTES: u64 = 4 * 1024 * 1024;
@@ -205,18 +205,19 @@ pub(crate) fn page_names(stem: &str) -> Vec<String> {
     names
 }
 
-/// Lowercased lookups from names to note indices.
+/// Lookups from names to note indices. Names are folded (lower case, composed accents)
+/// unless said otherwise.
 #[derive(Default)]
 struct Index {
-    /// File-derived names, exact case.
+    /// File-derived names, exact case, composed accents.
     exact: HashMap<String, Vec<u32>>,
-    /// File-derived names (and titles where they name the note), lowercased.
+    /// File-derived names (and titles where they name the note).
     lower: HashMap<String, Vec<u32>>,
-    /// Aliases, lowercased.
+    /// Aliases.
     alias: HashMap<String, Vec<u32>>,
-    /// Root-relative paths without the note extension, lowercased.
+    /// Root-relative paths without the note extension.
     path: HashMap<String, u32>,
-    /// Org and block ids, lowercased.
+    /// Org and block ids.
     ident: HashMap<String, u32>,
 }
 
@@ -253,7 +254,7 @@ impl Builder {
         if !self.show_ghosts || name.is_empty() || is_drawing(name) {
             return None;
         }
-        let key = name.to_lowercase();
+        let key = fold(name);
         if let Some(&g) = self.ghosts.get(&key) {
             return Some(g);
         }
@@ -371,20 +372,20 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
     for (i, e) in raw.iter().enumerate() {
         let ix = i as u32;
         let x = extra(e);
-        Index::add(&mut index.exact, names[i].clone(), ix);
-        Index::add(&mut index.lower, names[i].to_lowercase(), ix);
+        Index::add(&mut index.exact, nfc(&names[i]).into_owned(), ix);
+        Index::add(&mut index.lower, fold(&names[i]), ix);
         if kind == SourceKind::Notes && is_org(file_part(&rels[i])) {
             // org-roam names a note by its title.
             if let Some(t) = &x.title {
-                Index::add(&mut index.lower, t.to_lowercase(), ix);
+                Index::add(&mut index.lower, fold(t), ix);
             }
         }
         for a in &x.aliases {
-            Index::add(&mut index.alias, a.to_lowercase(), ix);
+            Index::add(&mut index.alias, fold(a), ix);
         }
-        index.path.entry(keys[i].to_lowercase()).or_insert(ix);
+        index.path.entry(fold(&keys[i])).or_insert(ix);
         for id in &x.ids {
-            index.ident.entry(id.to_lowercase()).or_insert(ix);
+            index.ident.entry(fold(id)).or_insert(ix);
         }
         let tags = tag_names.of(&e.tags);
         if !tags.is_empty() {
@@ -411,11 +412,13 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
     }
 
     let by_name = |name: &str| -> Option<&[u32]> {
-        let lower = name.to_lowercase();
+        let lower = fold(name);
         index.lower.get(&lower).or_else(|| index.alias.get(&lower)).map(Vec::as_slice)
     };
     // Obsidian's order for wikilinks: exact name, path, last segment, any case, then aliases.
     let resolve_wikilink = |target: &str| -> Option<&[u32]> {
+        let target = nfc(target);
+        let target = target.as_ref();
         if let Some(v) = index.exact.get(target) {
             return Some(v);
         }
@@ -424,7 +427,7 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
                 return Some(std::slice::from_ref(i));
             }
             let last = &target[target.rfind('/').unwrap() + 1..];
-            if let Some(v) = index.exact.get(last).or_else(|| index.lower.get(&last.to_lowercase())) {
+            if let Some(v) = index.exact.get(last).or_else(|| index.lower.get(&fold(last))) {
                 return Some(v);
             }
         }
@@ -474,7 +477,7 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
                 }
                 // Hierarchy, within the note's own vault.
                 let name = &names[s as usize];
-                let find = |p: &str| index.lower.get(&p.to_lowercase())?.iter().copied().find(|&i| vault_of(i) == here);
+                let find = |p: &str| index.lower.get(&fold(p))?.iter().copied().find(|&i| vault_of(i) == here);
                 let top = if name.eq_ignore_ascii_case("root") { None } else { find("root") };
                 b.hierarchy(s, dendron::parents(name), top, find);
             }
@@ -490,7 +493,7 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
                     }
                 }
                 for p in &x.path_links {
-                    match index.path.get(&p.to_lowercase()) {
+                    match index.path.get(&fold(p)) {
                         Some(&t) => b.link(s, t),
                         None => {
                             if let Some(g) = b.ghost(file_part(p)) {
@@ -500,14 +503,14 @@ pub fn materialize<'a>(kind: SourceKind, entries: impl IntoIterator<Item = &'a E
                     }
                 }
                 for p in &x.soft_path_links {
-                    if let Some(&t) = index.path.get(&p.to_lowercase()) {
+                    if let Some(&t) = index.path.get(&fold(p)) {
                         b.link(s, t);
                     }
                 }
             }
         }
         for id in &x.id_links {
-            if let Some(&t) = index.ident.get(&id.to_lowercase()) {
+            if let Some(&t) = index.ident.get(&fold(id)) {
                 b.link(s, t);
             }
         }

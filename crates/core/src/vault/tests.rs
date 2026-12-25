@@ -249,3 +249,17 @@ fn a_drawing_is_linked_when_its_note_exists() {
         assert_eq!(g.links.len(), 1);
     }
 }
+
+#[test]
+fn accented_names_match_however_they_are_stored() {
+    for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+        let d = tempfile::tempdir().unwrap();
+        note(d.path(), "Cafe\u{301}.md", "x");
+        note(d.path(), "E\u{301}te\u{301}/Plan.md", "x");
+        note(d.path(), "X.md", "[[Caf\u{e9}]] [[caf\u{e9}]] [[\u{e9}t\u{e9}/plan]] [[Gar\u{e7}on]] [[Garc\u{327}on]]");
+        let g = Vault::scan(d.path(), opts(kind)).graph();
+        // Names stay as they are stored; a missing note is one dot in either form.
+        assert_eq!(ids(&g), ["Cafe\u{301}", "Gar\u{e7}on", "Plan", "X"], "{kind:?}");
+        assert_eq!(g.links.len(), 3);
+    }
+}

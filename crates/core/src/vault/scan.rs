@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use rayon::prelude::*;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use super::formats::NoteExtra;
 use super::formats::markdown::blank_code;
@@ -44,10 +44,15 @@ pub(crate) fn relative(root: &Path, path: &Path) -> Option<String> {
     if rel.is_empty() { None } else { Some(rel.to_string()) }
 }
 
+/// Composed accents, so that a typed "é" equals the "e" plus accent of a file name.
+pub fn nfc(s: &str) -> Cow<'_, str> {
+    if is_nfc(s) { Cow::Borrowed(s) } else { Cow::Owned(s.nfc().collect()) }
+}
+
 /// The form names are compared in: composed accents, lower case. macOS may store "é" as
 /// "e" plus an accent while a typed one is a single character, and its disks ignore case.
 pub fn fold(s: &str) -> String {
-    if s.is_ascii() { s.to_ascii_lowercase() } else { s.nfc().collect::<String>().to_lowercase() }
+    if s.is_ascii() { s.to_ascii_lowercase() } else { nfc(s).to_lowercase() }
 }
 
 /// An `ignorePaths` entry in the form paths are compared in, however the folder was

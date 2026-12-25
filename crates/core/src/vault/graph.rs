@@ -4,6 +4,7 @@
 //! difference: lookups use real maps, so notes named `toString` or links like
 //! `[[constructor]]` work here, while they crash the JavaScript version.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -12,7 +13,7 @@ use std::path::Path;
 use serde::{Serialize, Serializer};
 
 use super::parse::is_drawing;
-use super::scan::{Entry, fold, relative};
+use super::scan::{Entry, fold, nfc, relative};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Node {
@@ -160,7 +161,7 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
     }
 
     // Everything below works on node indices; strings are only built for the output.
-    let mut by_basename: HashMap<&str, Vec<u32>> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
+    let mut by_basename: HashMap<Cow<str>, Vec<u32>> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
     let mut by_lower: HashMap<String, Vec<u32>> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
     let mut by_rel: HashMap<String, u32> = HashMap::with_capacity_and_hasher(raw.len(), Default::default());
     let mut nodes: Vec<Node> = Vec::with_capacity(raw.len());
@@ -171,15 +172,15 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
     for (i, e) in raw.iter().enumerate() {
         let i = i as u32;
         let id = note_id(e, root, &duplicated);
-        by_basename.entry(e.basename.as_str()).or_default().push(i);
-        by_lower.entry(e.basename.to_lowercase()).or_default().push(i);
+        by_basename.entry(nfc(&e.basename)).or_default().push(i);
+        by_lower.entry(fold(&e.basename)).or_default().push(i);
         let rel = rel_of(e);
         let folder = match rel.find(sep) {
             Some(idx) if idx > 0 => Some(rel[..idx].to_string()),
             _ => None,
         };
         let rel = if sep == '/' { rel } else { rel.replace(sep, "/") };
-        by_rel.insert(rel.strip_suffix(".md").unwrap_or(&rel).to_lowercase(), i);
+        by_rel.insert(fold(rel.strip_suffix(".md").unwrap_or(&rel)), i);
         let tags = tag_names.of(&e.tags);
         if !tags.is_empty() {
             tagged += 1;
@@ -200,24 +201,27 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
     }
 
     // [[link]] resolution order: exact basename, then a vault-relative path
-    // ([[Folder/Note]]), then the last path segment, then case-insensitively.
+    // ([[Folder/Note]]), then the last path segment, then case-insensitively. Accents
+    // match however the file name stores them.
     let resolve = |target: &str| -> Option<&[u32]> {
+        let target = nfc(target);
+        let target = target.as_ref();
         if let Some(v) = by_basename.get(target) {
             return Some(v);
         }
         if target.contains('/') {
-            if let Some(i) = by_rel.get(&target.trim_start_matches('/').to_lowercase()) {
+            if let Some(i) = by_rel.get(&fold(target.trim_start_matches('/'))) {
                 return Some(std::slice::from_ref(i));
             }
             let last = &target[target.rfind('/').unwrap() + 1..];
             if let Some(v) = by_basename.get(last) {
                 return Some(v);
             }
-            if let Some(v) = by_lower.get(&last.to_lowercase()) {
+            if let Some(v) = by_lower.get(&fold(last)) {
                 return Some(v);
             }
         }
-        by_lower.get(&target.to_lowercase()).map(Vec::as_slice)
+        by_lower.get(&fold(target)).map(Vec::as_slice)
     };
 
     // Ids of notes and ghosts, for links that name an id directly (and ghost reuse).
@@ -230,7 +234,7 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
         for target in &e.wikilinks {
             let resolved: &[u32] = match resolve(target) {
                 Some(v) => v,
-                None => match by_id.get(target.as_str()) {
+                None => match by_id.get(nfc(target).as_ref()) {
                     Some(i) => std::slice::from_ref(i),
                     None => &[],
                 },
@@ -238,7 +242,7 @@ pub fn materialize<'a>(entries: impl IntoIterator<Item = &'a Entry>, root: &Path
             if resolved.is_empty() {
                 if opts.show_unresolved_links && !target.is_empty() && !is_drawing(target) {
                     let ghost = nodes.len() as u32;
-                    by_id.insert(target.clone(), ghost);
+                    by_id.insert(nfc(target).into_owned(), ghost);
                     nodes.push(Node {
                         id: target.clone(),
                         label: None,
