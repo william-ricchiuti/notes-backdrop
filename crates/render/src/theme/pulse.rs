@@ -20,9 +20,9 @@ use crate::{EdgeInstance, Framing, NodeInstance};
 pub(super) const DURATION: f32 = 2.6;
 
 const BACKGROUND: [f32; 3] = [0.030, 0.037, 0.052];
-/// Notes and links: a cool, light grey, with only a hint of each tag's hue.
+/// Notes and links: a cool, light grey, leaning halfway to each tag's hue.
 const SLATE: [f32; 3] = [0.66, 0.70, 0.77];
-const TAG_HINT: f32 = 0.3;
+const TAG_HINT: f32 = 0.5;
 /// Light is warm white tinted by the saved note's colour.
 const LIGHT: [f32; 3] = [1.0, 0.96, 0.88];
 
@@ -73,7 +73,7 @@ fn tint(graph: &LayoutGraph, _look: &Look, i: usize) -> [f32; 3] {
 
 /// A note's dot radius in points, from its importance and the size of the vault.
 fn core(importance: f32, ghost: bool, notes: usize) -> f32 {
-    if ghost { 0.8 } else { (1.1 + importance.sqrt() * 3.4) * super::small_vault_boost(notes) }
+    if ghost { 0.8 } else { (1.0 + importance.sqrt() * 4.4) * super::small_vault_boost(notes) }
 }
 
 pub(super) fn build(
@@ -99,7 +99,7 @@ pub(super) fn build(
         }
         let lo = imp(s).min(imp(t)).sqrt();
         let [r, g, b] = mix(mix(tint(graph, look, s), tint(graph, look, t), 0.5), SLATE, 0.5);
-        data.edges.push(EdgeInstance { a: screen[s], b: screen[t], color: [r, g, b, (0.11 + lo * 0.26) * density], width: 0.55 + lo * 0.6 });
+        data.edges.push(EdgeInstance { a: screen[s], b: screen[t], color: [r, g, b, (0.07 + lo * 0.29) * density], width: 0.55 + lo * 0.6 });
     }
 
     // Small notes first so hubs draw on top.
