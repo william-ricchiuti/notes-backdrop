@@ -114,6 +114,11 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
+/// Whether a background is light enough to need dark text and no glow.
+fn is_light(c: [f32; 3]) -> bool {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4
+}
+
 /// The style for a config. `light` selects the light colours.
 pub fn style_from_config(cfg: &Config, light: bool) -> SceneStyle {
     let (bg, accent) = if light { (&cfg.light_background, &cfg.light_accent) } else { (&cfg.background, &cfg.accent) };
@@ -137,7 +142,7 @@ pub fn style_from_config(cfg: &Config, light: bool) -> SceneStyle {
             config::EdgeStyle::None => EdgeStyle::None,
         },
         // Glow reads as light on dark backgrounds only; on light ones it muddies.
-        glow: if cfg.node_glow && !light { cfg.glow_intensity as f32 } else { 0.0 },
+        glow: if cfg.node_glow && !light && !is_light(background) { cfg.glow_intensity as f32 } else { 0.0 },
         chromatic: if cfg.chromatic_bloom { cfg.chromatic_bloom_intensity as f32 * 4.0 } else { 0.0 },
         vignette: if cfg.vignette { 0.35 } else { 0.0 },
         grain: if cfg.grain { 0.5 } else { 0.0 },
@@ -341,7 +346,7 @@ pub(crate) fn place_labels(
 ) -> Vec<TextItem> {
     let mut out = Vec::new();
     let bg = style.background;
-    let light_bg = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2] > 0.4;
+    let light_bg = is_light(bg);
     let text_color = if light_bg { [30.0 / 255.0, 30.0 / 255.0, 35.0 / 255.0, 0.85] } else { [245.0 / 255.0, 247.0 / 255.0, 1.0, 0.88] };
     let mut placed: Vec<[f32; 4]> = Vec::new();
     for pick in &look.labels {
@@ -495,6 +500,14 @@ mod tests {
         // An accent written as its own character adds no width.
         assert_eq!(char_em('\u{301}'), 0.0);
         assert!(char_em('\u{1F680}') > 1.0);
+    }
+
+    #[test]
+    fn light_backgrounds_get_no_glow() {
+        let with = |bg: &str| style_from_config(&Config { background: bg.into(), node_glow: true, ..Config::default() }, false).glow;
+        assert!(with("#0a0a0f") > 0.0);
+        assert_eq!(with("#efe4c9"), 0.0);
+        assert_eq!(with("#ffffff"), 0.0);
     }
 
     #[test]
