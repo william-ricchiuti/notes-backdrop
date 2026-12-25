@@ -11,6 +11,7 @@
 //! or the plugin was removed), and so is a missing or unreadable file: the wallpaper
 //! then behaves exactly as it does without the plugin.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
@@ -47,6 +48,10 @@ pub const VERSION: u32 = 1;
 #[serde(rename_all = "camelCase")]
 pub struct PresenceState {
     pub version: u32,
+    /// The inode of the plugin's folder where this was written. A synced copy on another
+    /// Mac sits in a folder with another one (see [`is_foreign`]).
+    #[serde(default)]
+    pub folder_id: Option<String>,
     /// The note in the active editor, if any.
     #[serde(default)]
     pub active: Option<String>,
@@ -106,12 +111,21 @@ pub fn read(root: &Path) -> Option<PresenceState> {
 fn read_one(root: &Path, rel: &str) -> Option<PresenceState> {
     let text = std::fs::read_to_string(root.join(rel)).ok()?;
     match PresenceState::parse(&text) {
+        Ok(s) if is_foreign(&s, root.join(rel).parent()?) => None,
         Ok(s) => Some(s),
         Err(e) => {
             eprintln!("presence: ignoring {rel}: {e}");
             None
         }
     }
+}
+
+/// True for a state that says it was written in another folder than `dir`, where it was
+/// found: it came with a synced vault and is about the Obsidian on another computer. An
+/// older plugin doesn't say; its state counts.
+fn is_foreign(state: &PresenceState, dir: &Path) -> bool {
+    let Some(id) = &state.folder_id else { return false };
+    std::fs::metadata(dir).is_ok_and(|m| m.ino().to_string() != *id)
 }
 
 /// The graph node for a vault-relative note path ("Folder/Note.md"), following the
@@ -364,6 +378,22 @@ mod tests {
         std::fs::write(legacy.join("state.json"), r#"{"version":1,"active":"L.md","updated":1762400000000}"#).unwrap();
         let got = rx.recv_timeout(Duration::from_secs(5)).expect("a state from the old folder");
         assert_eq!(got.and_then(|s| s.active).as_deref(), Some("L.md"));
+    }
+
+    #[test]
+    fn ignores_a_state_synced_from_another_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join(PLUGIN_DIR);
+        std::fs::create_dir_all(&plugin).unwrap();
+        let put = |id: &str| {
+            let json = format!(r#"{{"version":1,"active":"A.md","updated":1762400000000,"folderId":"{id}"}}"#);
+            std::fs::write(plugin.join("state.json"), json).unwrap();
+        };
+        let here = std::fs::metadata(&plugin).unwrap().ino();
+        put(&here.to_string());
+        assert_eq!(read(dir.path()).and_then(|s| s.active).as_deref(), Some("A.md"));
+        put(&(here + 1).to_string());
+        assert_eq!(read(dir.path()), None);
     }
 
     #[test]
