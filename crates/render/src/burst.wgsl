@@ -20,6 +20,7 @@ struct Burst {
   @location(2) reach: f32,
   @location(3) color: vec4<f32>,
   @location(4) progress: f32,
+  @location(5) origin: vec2<f32>,   // the actor's place on screen, points
 };
 
 struct BurstOut {
@@ -62,8 +63,8 @@ const FRONT_SLACK: f32 = 1.2;
   o.reach = b.reach;
   o.color = b.color;
   o.progress = b.progress;
-  o.seed = hash2(b.center) * 6.2831853;
-  o.paper = b.center + off;
+  o.seed = hash2(b.origin) * 6.2831853;
+  o.paper = b.origin + off;
   return o;
 }
 
