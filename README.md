@@ -55,14 +55,13 @@ windows cover it. Memory depends on how many notes you have: about 70 MB for 2,6
 
 The first time it opens, Notes Backdrop asks you to choose a folder: your notes folder (an
 Obsidian vault, for example) or any other folder. Until you choose one, the wallpaper shows a
-built-in sample graph. It reads the folder, lays out the graph and draws it behind your
-desktop icons, on every Space and every display. The layout is cached, so later launches
-don't have to lay it out again.
+built-in sample. Then it draws your notes behind your desktop icons, on every Space and every
+display. It remembers where each dot goes, so later launches are quicker.
 
-Motion is off at first: the picture changes only when your notes do. Turn it on with **Motion**
-in Settings for a glow that breathes or a short effect when you save a note. Nothing moves in
-Low Power Mode or while the Mac is running hot, and nothing moves on battery unless Motion is
-set to Showcase.
+Motion is off at first: the picture changes only when your notes do. Turn it on with **Motion
+mode** in Settings for a glow that breathes or a short effect when you save a note. Nothing
+moves in Low Power Mode or while the Mac is running hot, or on battery unless the mode is
+Showcase.
 
 If the folder isn't there (an unplugged drive, a folder that was moved), the menu's top
 line says **Folder not found** and the app looks for it again when a drive is mounted and every
@@ -94,7 +93,7 @@ The app looks at the folder you choose and picks how to read it:
 
 Settings → Folder shows what was detected and why, and **Read as** overrides it. To tell a
 notes folder from any other folder, the app opens up to 200 of its Markdown or org files and
-looks for links. Set **Read as** to any folder and it opens none. In any-folder mode, dots can
+looks for links. Set **Read as** to **Any folder** and it opens none. In any-folder mode, dots can
 also be sized by file size instead of link count.
 
 Outside Obsidian vaults the graph holds at most 35,000 files (the menu says so when a folder
@@ -166,8 +165,8 @@ says which line is wrong and leaves it alone until it's fixed. If you choose a f
 the broken file is kept as `config.broken-<time>.json`.
 
 Notable settings: accent and background colours and tag colours (for Default and its presets),
-which folders to ignore (`ignorePaths`, for example `["Private"]`), whether to show links to notes that don't exist
-yet (`showUnresolvedLinks`), label size and source, layout (force, rings, timeline, galaxy),
+which folders to ignore (`ignorePaths`, for example `["Private"]`), whether to show links to
+notes that don't exist yet (`showUnresolvedLinks`), label size and source, layout (force, rings, timeline, galaxy),
 motion, how the folder is read (`sourceKind`: `auto`, `obsidian`, `notes`, `logseq`,
 `dendron` or `folder`) and node size (`nodeSize`: `links` or `fileSize`).
 
