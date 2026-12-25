@@ -1397,7 +1397,8 @@ impl App {
                 "Your old settings file was kept",
                 &format!(
                     "config.json had a mistake in it and couldn't be read, so a new one was made for this folder. \
-                     The old one is next to it as {}, with your settings and ignored folders.",
+                     The old one is next to it as {}, with your settings. Ignored folders that could be made out in \
+                     it are still ignored; check them in Settings.",
                     copy.file_name().unwrap_or_default().to_string_lossy()
                 ),
             );
@@ -1720,6 +1721,11 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
         }
+    }
+
+    /// Quitting, by whatever way. Closing Settings saves what is typed in it.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.settings = None;
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {

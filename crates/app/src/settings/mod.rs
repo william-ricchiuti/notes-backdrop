@@ -119,6 +119,7 @@ impl SettingsWindow {
 
         let backend = Arc::new(Mutex::new(Backend::new(config_path)));
         let handler = Arc::clone(&backend);
+        let typed = Arc::clone(&backend);
         let size = window.inner_size();
         // No white flash, without wry's `with_background_color`: that sets WebKit's
         // private `drawsBackground` key, which the App Store scanner can flag. Instead the
@@ -151,7 +152,13 @@ impl SettingsWindow {
             // `window.ipc.postMessage(text)` from the page goes to stderr: page errors
             // and the example's scripted checks report through it.
             // The page's app buttons come the same way.
+            // Text not saved yet does too, for `drop`.
             .with_ipc_handler(move |req| match req.body().as_str() {
+                text if text.starts_with("pending:") => {
+                    if let Ok(mut b) = typed.lock() {
+                        b.set_pending(&text["pending:".len()..]);
+                    }
+                }
                 "action:choose-folder" => on_action(PageAction::ChooseFolder),
                 "action:quit" => on_action(PageAction::Quit),
                 text => eprintln!("[settings page] {text}"),
@@ -252,6 +259,15 @@ impl SettingsWindow {
         let _ = self
             .webview
             .evaluate_script("window.vwFolderChanged && window.vwFolderChanged()");
+    }
+}
+
+impl Drop for SettingsWindow {
+    /// However the window goes away (its close button, Cmd+W, Quit), what is typed is saved.
+    fn drop(&mut self) {
+        if let Ok(mut b) = self.backend.lock() {
+            b.save_pending();
+        }
     }
 }
 

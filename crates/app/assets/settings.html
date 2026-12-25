@@ -126,6 +126,8 @@
   .safe-grid input { width: 100%; }
   @media (max-width: 480px) { .safe-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
+  /* A big vault has hundreds: they must not push the other sections off the page. */
+  #tagList { max-height: 440px; overflow-y: auto; }
   .tag-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
   .tag-name { font-size: 13px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .tag-count { font-size: 12px; color: var(--dim); min-width: 30px; text-align: right; }
@@ -306,6 +308,7 @@ window.addEventListener('unhandledrejection', e => vwLog('unhandled: ' + (e.reas
 // Native: everything is answered by the app over its custom scheme.
 const API = 'vw://app';
 let cfg = {};          // last good config from the server
+const configLoaded = () => Object.keys(cfg).length > 0;
 let allTags = {};
 let THEMES = [];
 let BUILTIN = [];
@@ -473,7 +476,8 @@ function buildFields() {
     } else if (f.t === 'select' || f.t === 'color') {
       el.addEventListener('change', () => save(patchFor(f.k, el.value)));
     } else if (f.t === 'text') {
-      el.addEventListener('change', () => save(patchFor(f.k, el.value.trim())));
+      el.addEventListener('input', () => notePending(f.k, el.value.trim()));
+      el.addEventListener('change', async () => { await save(patchFor(f.k, el.value.trim())); notePending(f.k); });
     }
   });
 }
@@ -516,8 +520,8 @@ function applyForm(force, revertKeys) {
     if (inp !== active || mustRevert('safeArea')) inp.value = sa[inp.dataset.side] ?? 0;
   });
   // Ignore paths
-  const ip = $('ignorePaths');
-  if (ip !== active || mustRevert('ignorePaths')) ip.value = (cfg.ignorePaths || []).join('\n');
+  if (!(ignoreEdited() && $('ignorePaths') === active) || mustRevert('ignorePaths')) fillIgnored();
+  else notePending('ignorePaths', mergedIgnored());
   renderThemeSelection();
   updateContrast();
   detectActivePreset();
@@ -663,6 +667,8 @@ function deepEqual(a, b) {
 // belongs to their folder, their screen or the app.
 const NOT_IN_PRESETS = ['motionMode', 'tagColors', 'ignorePaths', 'focusNote', 'focusHops', 'showUnresolvedLinks',
   'sourceKind', 'nodeSize', 'safeArea', 'hideMenuBarIcon', 'showInDock'];
+// A preset from another version may have settings this one doesn't; the rest still applies.
+const hasSetting = k => Object.prototype.hasOwnProperty.call(cfg, k);
 // Compare only the keys a preset defines; objects (labelStyle, safeArea, rotate) structurally.
 function presetPatch(p) {
   const c = { ...(p.config || {}) };
@@ -671,7 +677,7 @@ function presetPatch(p) {
 }
 function presetMatches(p) {
   const c = presetPatch(p);
-  const keys = Object.keys(c);
+  const keys = Object.keys(c).filter(k => hasSetting(k));
   if (!keys.length) return false;
   return keys.every(k => {
     if (k === 'labelStyle') return deepEqual(cleanNested('labelStyle', c[k]), cleanNested('labelStyle', cfg[k]));
@@ -730,7 +736,7 @@ $('presets').addEventListener('click', async e => {
   const btn = e.target.closest('.preset');
   if (!btn) return;
   const p = allPresets()[Number(btn.dataset.idx)];
-  if (p) save(presetPatch(p));
+  if (p) save(Object.fromEntries(Object.entries(presetPatch(p)).filter(([k]) => !configLoaded() || hasSetting(k))));
 });
 
 function presetConfigFrom(c) {
@@ -756,6 +762,8 @@ $('saveCustomForm').addEventListener('submit', async e => {
   const input = $('customName');
   const name = input.value.trim();
   if (!name) { status('Give the preset a name', 'err'); input.focus(); return; }
+  // An empty preset, maybe over a good one.
+  if (!configLoaded()) { status("Your settings can't be read, so there is nothing to save yet", 'err'); return; }
   const btn = $('savePreset');
   if (CUSTOM.some(p => p.name === name) && btn.dataset.replace !== name) {
     btn.dataset.replace = name;
@@ -806,6 +814,7 @@ function exportableConfig() {
   return c;
 }
 $('copyConfig').addEventListener('click', async () => {
+  if (!configLoaded()) { status("Your settings can't be read, so there is nothing to copy yet", 'err'); return; }
   try {
     await navigator.clipboard.writeText(JSON.stringify(exportableConfig(), null, 2));
     status('Copied, without your ignored folders, tag colours and focus note', 'ok');
@@ -856,10 +865,40 @@ document.querySelectorAll('.safe-grid input').forEach(inp => inp.addEventListene
   sa[inp.dataset.side] = Math.min(1000, Math.max(0, n));
   save({ safeArea: sa });
 }));
-$('ignorePaths').addEventListener('change', e => {
-  const list = e.target.value.split('\n').map(s => s.trim()).filter(Boolean);
-  save({ ignorePaths: list });
+// The list the box was filled with. config.json can change while someone types here, so a
+// save is what they added and removed, not the box: a folder hidden by hand meanwhile stays.
+let ignoreBase = [];
+const boxList = () => $('ignorePaths').value.split('\n').map(s => s.trim()).filter(Boolean);
+const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const ignoreEdited = () => !sameList(boxList(), ignoreBase.map(s => s.trim()));
+function fillIgnored() {
+  const ip = $('ignorePaths');
+  ignoreBase = cfg.ignorePaths || [];
+  const text = ignoreBase.join('\n');
+  if (ip.value !== text) ip.value = text;
+}
+function mergedIgnored() {
+  const now = cfg.ignorePaths || [], box = boxList();
+  if (sameList(now, ignoreBase)) return box;
+  const was = ignoreBase.map(s => s.trim());
+  const kept = now.filter(p => !was.includes(p.trim()) || box.includes(p.trim()));
+  return kept.concat(box.filter(p => !was.includes(p) && !kept.includes(p)));
+}
+$('ignorePaths').addEventListener('change', async () => {
+  if (ignoreEdited()) await save({ ignorePaths: mergedIgnored() }); else fillIgnored();
+  notePending('ignorePaths');
 });
+$('ignorePaths').addEventListener('input', () => notePending('ignorePaths', ignoreEdited() ? mergedIgnored() : undefined));
+
+// ---------- text not saved yet ----------
+// Text is saved when its box is left, and closing the window (Cmd+W) or quitting doesn't do
+// that. The app is told what is typed, and saves it if the window goes away first.
+const pending = {};
+function notePending(k, v) {
+  if (v === undefined && !(k in pending)) return;
+  if (v === undefined) delete pending[k]; else pending[k] = v;
+  try { window.ipc.postMessage('pending:' + JSON.stringify(pending)); } catch (e) { /* no native host */ }
+}
 
 // ---------- contrast ----------
 function luminance(hex) {
@@ -1057,7 +1096,8 @@ window.vwConfigChanged = async () => {
   loadProblems();
 };
 // Back from a text editor: a mistake that changes no setting is not a config change.
-window.addEventListener('focus', loadProblems);
+// Nor is undoing one, for a page that was opened while the file couldn't be read.
+window.addEventListener('focus', () => { if (configLoaded()) loadProblems(); else loadConfig(); });
 window.vwTagsChanged = () => { loadTags(); };
 window.vwFolderChanged = () => { loadFolder(); };
 

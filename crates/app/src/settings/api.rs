@@ -22,6 +22,7 @@
 //! `/api/state`, `/api/note-of-hour`, `/graph.json` and the wallpaper page itself.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -133,6 +134,10 @@ pub struct Backend {
     pub tags: Vec<(String, usize)>,
     /// The folder on show, supplied by the app.
     pub folder: FolderInfo,
+    /// Text typed on the page and not saved yet, as a config patch.
+    pending: Option<Value>,
+    /// The config as last read.
+    last: RefCell<Option<Config>>,
 }
 
 type Reply = Response<Cow<'static, [u8]>>;
@@ -143,6 +148,26 @@ impl Backend {
             config_path,
             tags: Vec::new(),
             folder: FolderInfo::default(),
+            pending: None,
+            last: RefCell::default(),
+        }
+    }
+
+    /// The page's word on what is typed in its text boxes and not saved yet (`{}`: nothing).
+    pub fn set_pending(&mut self, patch: &str) {
+        self.pending = serde_json::from_str(patch).ok().filter(|v: &Value| v.as_object().is_some_and(|o| !o.is_empty()));
+    }
+
+    /// Saves what was typed and never left its box: the window is closing. An ignored folder
+    /// typed just before Cmd+W must not stay on the desktop.
+    pub fn save_pending(&mut self) {
+        let Some(patch) = self.pending.take() else { return };
+        let saved = self.read_config().and_then(|mut cfg| {
+            let set = cfg.apply_patch(&patch)?;
+            config::save_set(&self.config_path, &cfg, &set).map_err(ConfigError::Io)
+        });
+        if let Err(e) = saved {
+            eprintln!("settings: the last text typed wasn't saved: {e}");
         }
     }
 
@@ -195,7 +220,15 @@ impl Backend {
     }
 
     fn read_config(&self) -> Result<Config, ConfigError> {
-        config::load(&self.config_path).map(|s| s.config)
+        // Deleted (or being replaced) while the page is open: the app goes on with the
+        // settings it has, and so does the page. A save of the defaults would lose the
+        // folder and what is hidden in it.
+        if let Some(c) = self.last.borrow().as_ref().filter(|_| !self.config_path.exists()) {
+            return Ok(c.clone());
+        }
+        let config = config::load(&self.config_path)?.config;
+        *self.last.borrow_mut() = Some(config.clone());
+        Ok(config)
     }
 
     /// What the user should know about their hand edits: they see the page, not stderr.
@@ -641,6 +674,40 @@ mod tests {
             // The same keys in each, or one look's settings stay behind in the next.
             assert_eq!(keys(p), keys(&list[0]), "{}", p["name"]);
         }
+    }
+
+    #[test]
+    fn text_typed_just_before_closing_is_saved() {
+        let mut b = temp_backend("pending");
+        config::save(&b.config_path, &Config { zoom: 2.0, ..Config::default() }).unwrap();
+        b.set_pending(r#"{"ignorePaths":["Priv"]}"#);
+        b.set_pending(r#"{"ignorePaths":["Private"],"focusNote":"Home"}"#);
+        b.save_pending();
+        let c = config::load(&b.config_path).unwrap().config;
+        assert_eq!((c.ignore_paths, c.focus_note.as_str(), c.zoom), (vec!["Private".to_string()], "Home", 2.0));
+        // Saved by the page itself: nothing is left to do.
+        b.set_pending(r#"{"focusNote":"x"}"#);
+        b.set_pending("{}");
+        b.save_pending();
+        assert_eq!(config::load(&b.config_path).unwrap().config.focus_note, "Home");
+        // A file that can't be read is left alone.
+        fs::write(&b.config_path, "{ broken").unwrap();
+        b.set_pending(r#"{"focusNote":"x"}"#);
+        b.save_pending();
+        assert_eq!(fs::read_to_string(&b.config_path).unwrap(), "{ broken");
+    }
+
+    #[test]
+    fn a_config_deleted_under_the_open_page_loses_nothing() {
+        let b = temp_backend("deleted");
+        let before =
+            Config { vault_path: Some("/v".into()), ignore_paths: vec!["Private".into()], ..Config::default() };
+        config::save(&b.config_path, &before).unwrap();
+        assert_eq!(b.handle(&req("GET", "/api/config", None)).status(), StatusCode::OK);
+        fs::remove_file(&b.config_path).unwrap();
+        assert_eq!(body(&b.handle(&req("GET", "/api/config", None)))["ignorePaths"], json!(["Private"]));
+        assert_eq!(b.handle(&req("POST", "/api/config", Some(json!({ "zoom": 2 })))).status(), StatusCode::OK);
+        assert_eq!(config::load(&b.config_path).unwrap().config, Config { zoom: 2.0, ..before });
     }
 
     #[test]
