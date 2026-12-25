@@ -816,7 +816,10 @@ async function applyJsonText(text) {
   try { parsed = JSON.parse(text); } catch (e) { status('Paste failed: not valid JSON', 'err'); return false; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { status('Paste failed: expected a JSON object', 'err'); return false; }
   // Someone else's file never changes which folder is shown or what is hidden in it.
-  ['vaultPath', 'ignorePaths', 'port'].forEach(k => delete parsed[k]);
+  delete parsed.ignorePaths;
+  // Keys this app doesn't have (vaultPath, the web version's own) don't stop the rest.
+  for (const k of Object.keys(parsed)) if (!Object.prototype.hasOwnProperty.call(cfg, k)) delete parsed[k];
+  if (!Object.keys(parsed).length) { status('Paste failed: no settings in it', 'err'); return false; }
   return save(parsed);
 }
 $('pasteConfig').addEventListener('click', async () => {
