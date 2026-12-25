@@ -200,6 +200,24 @@ pub struct SceneData {
     pub text: Vec<TextItem>,
 }
 
+/// The smallest dot the default look draws, in points: about two Retina pixels across.
+const MIN_DOT: f32 = 1.0;
+
+/// How much the default look shrinks its dots. The layout spaces notes by the same
+/// radii they are drawn with, so when a big vault is scaled down to fit the screen
+/// the dots must shrink with it, or they overlap into one solid shape. Past about 700
+/// notes they shrink a little more, so the links between them show. Smaller vaults
+/// that fit at full size (scale 1 or more) are drawn as before.
+fn dot_scale(framing: &Framing, notes: usize, auto_scale: bool) -> f32 {
+    let crowd = if !auto_scale { 1.0 } else { (700.0 / notes.max(1) as f32).powf(0.3).clamp(0.45, 1.0) };
+    framing.sx.min(framing.sy).clamp(0.2, 1.0) * crowd
+}
+
+/// Fainter glow per note in big vaults: overlapping glows add up to a flat fog.
+fn glow_density(notes: usize, auto_scale: bool) -> f32 {
+    if !auto_scale { 1.0 } else { (600.0 / notes.max(1) as f32).sqrt().clamp(0.3, 1.0) }
+}
+
 /// Builds the scene for one screen of `width` x `height` points.
 pub fn build_scene(
     graph: &LayoutGraph,
@@ -217,6 +235,7 @@ pub fn build_scene(
     let dist = |p: [f32; 2]| ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)).sqrt() / reach;
     let importance = |i: usize| look.node_importance.get(i).copied().unwrap_or(0.0);
     let tune = tuning(style, n, graph.links.len());
+    let (scale, haze) = (dot_scale(framing, n, style.auto_scale), glow_density(n, style.auto_scale));
     let mut data = SceneData::default();
 
     if style.halos && look.halo_alpha > 0.0 {
@@ -254,7 +273,8 @@ pub fn build_scene(
     order.sort_by(|&a, &b| importance(a).total_cmp(&importance(b)));
     for i in order {
         let Some(&color) = look.node_color.get(i) else { continue };
-        let mut radius = look.node_radius.get(i).copied().unwrap_or(2.0);
+        let full = look.node_radius.get(i).copied().unwrap_or(2.0);
+        let mut radius = (full * scale).max(MIN_DOT).min(full);
         let mut alpha = color[3];
         let mut dof_alpha = 1.0;
         if tune.depth_of_field {
@@ -271,27 +291,29 @@ pub fn build_scene(
             let imp = importance(i);
             data.glow.push(NodeInstance {
                 center: screen[i],
-                radius: (radius + 3.0 + radius.sqrt()) * tune.glow_scale,
-                color: [color[0], color[1], color[2], (0.08 + imp * 0.15) * dof_alpha],
+                radius: (radius + (3.0 + radius.sqrt()) * scale.sqrt()) * tune.glow_scale,
+                color: [color[0], color[1], color[2], (0.08 + imp * 0.15) * haze * dof_alpha],
             });
         }
     }
 
     if style.labels && look.label_count > 0 {
-        data.text = place_labels(look, &screen, n, size, style, tune.depth_of_field, &dist);
+        data.text = place_labels(look, &screen, n, size, style, scale, tune.depth_of_field, &dist);
     }
     data
 }
 
 /// The web version's drawLabels: candidates in order, skipping any off-screen or
 /// overlapping an earlier label, until `label_count` are placed. Text sits 16 pt
-/// below the note's centre plus its radius.
+/// below the note's centre plus its radius (times `dot_scale`, as the dot is drawn).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn place_labels(
     look: &Look,
     screen: &[[f32; 2]],
     n: usize,
     size: [f32; 2],
     style: &SceneStyle,
+    dot_scale: f32,
     dof: bool,
     dist: &dyn Fn([f32; 2]) -> f32,
 ) -> Vec<TextItem> {
@@ -312,7 +334,7 @@ pub(crate) fn place_labels(
         if dof_alpha <= 0.12 {
             continue;
         }
-        let r = look.node_radius.get(i).copied().unwrap_or(2.0);
+        let r = look.node_radius.get(i).copied().unwrap_or(2.0) * dot_scale;
         let font = (11.0 + pick.importance * 5.0).max(10.0);
         // Width estimate for overlap tests; the text renderer measures exactly.
         let w = pick.text.chars().count() as f32 * font * 0.55;
@@ -394,5 +416,54 @@ fn push_curve(out: &mut Vec<EdgeInstance>, a: [f32; 2], b: [f32; 2], color: [f32
         let p = at(k as f32 / SEGMENTS as f32);
         out.push(EdgeInstance { a: prev, b: p, color, width });
         prev = p;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n` linkless notes on a square grid, spaced as the layout's collision pass
+    /// leaves them (just apart at full size), with the look of ordinary notes.
+    fn grid(n: usize) -> (LayoutGraph, Look, Vec<[f32; 2]>) {
+        let side = (n as f32).sqrt().ceil() as usize;
+        let graph = LayoutGraph {
+            id: (0..n).map(|i| i.to_string()).collect(),
+            tag: vec![None; n],
+            ghost: vec![false; n],
+            mtime: vec![0.0; n],
+            links: vec![],
+            degree: vec![0; n],
+            radius: vec![4.0; n],
+        };
+        let look = Look { node_color: vec![[0.5, 0.4, 1.0, 0.55]; n], node_radius: vec![4.0; n], node_importance: vec![0.0; n], ..Look::default() };
+        let positions = (0..n).map(|i| [(i % side) as f32 * 10.0, (i / side) as f32 * 10.0]).collect();
+        (graph, look, positions)
+    }
+
+    fn scaled(s: f32) -> Framing {
+        Framing { sx: s, sy: s, ..Framing::IDENTITY }
+    }
+
+    #[test]
+    fn big_vaults_keep_space_between_dots() {
+        let style = SceneStyle::default();
+        let (graph, look, positions) = grid(2500);
+        let data = build_scene(&graph, &look, &positions, &scaled(0.35), &style, [1500.0, 1000.0]);
+        // Neighbours are 3.5 pt apart on screen; at full size the 4 pt dots would overlap.
+        assert!(data.nodes.iter().all(|d| d.radius < 1.75), "{}", data.nodes[0].radius);
+        assert!(data.nodes.iter().all(|d| d.radius >= MIN_DOT * 0.7));
+        // The glow shrinks and fades with them.
+        assert!(data.glow[0].radius < 6.0 && data.glow[0].color[3] < 0.05);
+    }
+
+    #[test]
+    fn small_vaults_keep_their_size() {
+        let style = SceneStyle { depth_of_field: false, ..SceneStyle::default() };
+        let (graph, look, positions) = grid(300);
+        let data = build_scene(&graph, &look, &positions, &scaled(1.4), &style, [1500.0, 1000.0]);
+        assert!(data.nodes.iter().all(|d| d.radius == 4.0));
+        assert!((data.glow[0].radius - 9.0).abs() < 1e-4);
+        assert!((data.glow[0].color[3] - 0.08).abs() < 1e-6);
     }
 }

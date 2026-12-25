@@ -151,7 +151,8 @@ fn tuning(cfg: &Config, nodes: usize, links: usize) -> Tuning {
         label_min_importance: min_imp.max(pick(0.42, 0.28, 0.0)),
         edge_coloring: cfg.edge_coloring,
         link_opacity_scale: pick(0.78, 0.9, 1.0),
-        halo_alpha: halos(pick(0.05, 0.08, 0.11)),
+        // Big vaults' halos overlap across the whole graph: keep their sum faint.
+        halo_alpha: halos(pick(0.03, 0.08, 0.11)),
         halo_radius_boost: pick(0.85, 0.95, 1.0),
     }
 }

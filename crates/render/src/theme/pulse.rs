@@ -121,7 +121,7 @@ pub(super) fn build(
 
     if style.labels && look.label_count > 0 {
         let no_dof = |_: [f32; 2]| 0.0;
-        data.text = place_labels(look, &screen, n, size, style, false, &no_dof);
+        data.text = place_labels(look, &screen, n, size, style, 1.0, false, &no_dof);
         for t in &mut data.text {
             t.color = [0.80, 0.83, 0.89, 0.62];
             t.size *= 0.88;
