@@ -23,7 +23,7 @@ pub enum SysEvent {
     Back(AwayCause),
     /// The visible Space changed; occlusion may have changed with it.
     Space,
-    /// Low Power Mode or the power source changed.
+    /// Low Power Mode, the power source or the thermal state changed.
     Power,
     /// A volume mounted or unmounted (the vault may live on it).
     Mounts,
@@ -54,7 +54,7 @@ pub fn observe(send: impl Fn(SysEvent) + Clone + 'static) -> Observers {
         NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification, NSWorkspaceDidWakeNotification, NSWorkspaceDidMountNotification,
         NSWorkspaceDidUnmountNotification,
     };
-    use objc2_foundation::NSProcessInfoPowerStateDidChangeNotification;
+    use objc2_foundation::{NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification};
 
     let mut tokens = Vec::new();
     let default = NSNotificationCenter::defaultCenter();
@@ -72,6 +72,7 @@ pub fn observe(send: impl Fn(SysEvent) + Clone + 'static) -> Observers {
         };
         add(&default, NSApplicationDidChangeScreenParametersNotification, SysEvent::Displays);
         add(&default, NSProcessInfoPowerStateDidChangeNotification, SysEvent::Power);
+        add(&default, NSProcessInfoThermalStateDidChangeNotification, SysEvent::Power);
         add(&workspace, NSWorkspaceScreensDidSleepNotification, SysEvent::Away(AwayCause::Asleep));
         add(&workspace, NSWorkspaceWillSleepNotification, SysEvent::Away(AwayCause::Asleep));
         add(&workspace, NSWorkspaceSessionDidResignActiveNotification, SysEvent::Away(AwayCause::SwitchedOut));

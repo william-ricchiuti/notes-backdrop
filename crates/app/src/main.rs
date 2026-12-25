@@ -473,7 +473,7 @@ struct App {
     pick_when_drawn: bool,
     _config_watcher: Option<ConfigWatcher>,
     started: Instant,
-    /// Low Power Mode and the power source, kept current by notifications.
+    /// Low Power Mode, the power source and heat, kept current by notifications.
     power: PowerState,
     /// Why the user can't see the screens (asleep, locked, switched out), if so: draw nothing.
     away: Away,
@@ -957,7 +957,7 @@ impl App {
     }
 
     /// Whether anything may move now: not paused, nobody away, and power allows it
-    /// (Low Power Mode never; battery only in Showcase).
+    /// (Low Power Mode or a hot Mac never; battery only in Showcase).
     fn motion_allowed(&self) -> bool {
         !self.paused && !self.away.any() && self.power.motion_allowed(self.cfg.motion_mode)
     }
@@ -1508,7 +1508,7 @@ impl App {
             SysEvent::Power => {
                 let power = PowerState::read();
                 if power != self.power {
-                    eprintln!("[{:.0} ms] power: low power mode {}, on battery {}", self.ms(), power.low_power, power.on_battery);
+                    eprintln!("[{:.0} ms] power: low power mode {}, on battery {}, hot {}", self.ms(), power.low_power, power.on_battery, power.hot);
                     self.power = power;
                     if !self.motion_allowed() {
                         self.stop_bursts();

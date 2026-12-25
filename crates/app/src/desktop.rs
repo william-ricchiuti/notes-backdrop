@@ -47,6 +47,11 @@ pub fn low_power_mode() -> bool {
     objc2_foundation::NSProcessInfo::processInfo().isLowPowerModeEnabled()
 }
 
+/// Whether macOS reports serious heat or worse.
+pub fn running_hot() -> bool {
+    objc2_foundation::NSProcessInfo::processInfo().thermalState().0 >= objc2_foundation::NSProcessInfoThermalState::Serious.0
+}
+
 /// Start at Login, through `SMAppService` (macOS 13+). Only works from the bundled
 /// app; a bare binary gets an error back.
 pub mod login {
