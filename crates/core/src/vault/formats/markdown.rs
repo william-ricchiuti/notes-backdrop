@@ -2,6 +2,7 @@
 //! `[id]: path.md`, frontmatter `title:` and `aliases:`, and blanking out code so links
 //! and tags inside it don't count.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -128,44 +129,83 @@ pub fn extract_path_links(content: &str, dir: &str) -> PathLinks {
     out
 }
 
-/// The text with fenced code blocks and inline code spans replaced by spaces (newlines
-/// kept), so links and tags inside code don't count.
-pub fn blank_code(content: &str) -> String {
-    if !content.contains('`') && !content.contains("~~~") {
-        return content.to_string();
-    }
-    let mut out = String::with_capacity(content.len());
-    let mut fence: Option<(char, usize)> = None;
-    for line in content.split_inclusive('\n') {
-        // Fences may be indented or open inside a list item (`- ```` in Logseq).
-        let trimmed = line.trim_start_matches([' ', '\t']);
-        let run = |t: &str, c: char| t.chars().take_while(|&x| x == c).count();
-        match fence {
-            Some((c, n)) => {
-                let r = run(trimmed, c);
-                if r >= n && trimmed[r..].trim().is_empty() {
-                    fence = None;
+/// Where a fence (three or more backticks or tildes) starts on a line, after any
+/// indentation, list markers and callout bars: "- ```", "1. ```", "> ```". Gives the byte
+/// offset, the character and how many of it.
+fn fence_at(line: &str) -> Option<(usize, u8, usize)> {
+    let b = line.as_bytes();
+    let blank = |i: usize| matches!(b.get(i), Some(b' ' | b'\t'));
+    let mut i = 0;
+    loop {
+        match b.get(i)? {
+            b' ' | b'\t' | b'>' => i += 1,
+            b'-' | b'*' | b'+' if blank(i + 1) => i += 2,
+            b'0'..=b'9' => {
+                let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+                if digits > 9 || !matches!(b.get(i + digits), Some(b'.' | b')')) || !blank(i + digits + 1) {
+                    return None;
                 }
-                out.push_str(&blank(line));
+                i += digits + 2;
             }
-            None => {
-                let body = ["- ", "* ", "+ "]
-                    .iter()
-                    .find_map(|m| trimmed.strip_prefix(m))
-                    .map_or(trimmed, |b| b.trim_start_matches([' ', '\t']));
-                let opener = ['`', '~'].into_iter().map(|c| (c, run(body, c))).find(|&(_, r)| r >= 3);
-                if let Some((c, r)) = opener
-                    && !(c == '`' && body[r..].contains('`'))
-                {
-                    fence = Some((c, r));
-                    out.push_str(&blank(line));
-                } else {
-                    out.push_str(&blank_inline_code(line));
-                }
+            &c @ (b'`' | b'~') => {
+                let run = b[i..].iter().take_while(|&&x| x == c).count();
+                return (run >= 3).then_some((i, c, run));
             }
+            _ => return None,
         }
     }
-    out
+}
+
+/// An open code block: its fence, and whether it sits in a callout or a list item, with
+/// which it ends when it is never closed.
+struct Fence {
+    mark: u8,
+    run: usize,
+    quoted: bool,
+    nested: bool,
+}
+
+/// The text with fenced code blocks and inline code spans replaced by spaces (newlines
+/// kept), so links and tags inside code don't count.
+pub fn blank_code(content: &str) -> Cow<'_, str> {
+    if !content.contains('`') && !content.contains("~~~") {
+        return Cow::Borrowed(content);
+    }
+    let mut out = String::with_capacity(content.len());
+    let mut fence: Option<Fence> = None;
+    for line in content.split_inclusive('\n') {
+        let found = fence_at(line);
+        if let Some(f) = &fence {
+            let closes = found.is_some_and(|(at, mark, run)| {
+                mark == f.mark
+                    && run >= f.run
+                    && line[at + run..].trim().is_empty()
+                    && line[..at].bytes().all(|c| matches!(c, b' ' | b'\t' | b'>'))
+            });
+            // The callout or list item is over, and the block with it.
+            let left = (f.quoted && !line.trim_start_matches([' ', '\t']).starts_with('>'))
+                || (f.nested && !line.starts_with([' ', '\t', '\r', '\n']));
+            if closes {
+                fence = None;
+            }
+            if closes || !left {
+                out.push_str(&blank(line));
+                continue;
+            }
+            fence = None;
+        }
+        match found {
+            // A backtick after the fence means it is inline code: "```x```".
+            Some((at, mark, run)) if mark == b'~' || !line[at + run..].contains('`') => {
+                let quoted = line[..at].contains('>');
+                let nested = !quoted && (line[..at].contains(|c| c != ' ') || at >= 4);
+                fence = Some(Fence { mark, run, quoted, nested });
+                out.push_str(&blank(line));
+            }
+            _ => out.push_str(&blank_inline_code(line)),
+        }
+    }
+    Cow::Owned(out)
 }
 
 fn blank(s: &str) -> String {
@@ -321,6 +361,33 @@ mod tests {
         assert!(!blanked.contains("[[a]]") && blanked.contains("[[b]]"));
         // An unclosed backtick is just text.
         assert_eq!(blank_code("a ` [b](b.md)"), "a ` [b](b.md)");
+    }
+
+    #[test]
+    fn code_blocks_in_lists_and_callouts() {
+        // Text, and which of the words in it must still be there.
+        let rows: [(&str, &str, &[&str]); 14] = [
+            ("list, 4 spaces", "- step\n    ```bash\n    if [[ -f x ]]; then #no\n    ```\n[[After]]", &["[[After]]"]),
+            ("list, tab", "1. step\n\t```\n\t[[x]] #no\n\t```\n[[After]]", &["[[After]]"]),
+            ("on the list line", "- ```\n  [[x]]\n  ```\n[[After]]", &["[[After]]"]),
+            ("on a numbered line", "1. ```sh\n   [[a]]\n   ```\n[[After]] #tag", &["[[After]]", "#tag"]),
+            ("on a numbered line with )", "12) ```\n    [[a]]\n    ```\n[[After]]", &["[[After]]"]),
+            ("callout", "> [!note]\n> ```sh\n> [[ -f x ]] #no\n> ```\n> [[Inside]]\n[[After]]", &["[[Inside]]", "[[After]]"]),
+            ("left open in a callout", "> ```\n> [[x]]\n\n[[After]]", &["[[After]]"]),
+            ("left open in a list", "- a\n    ```\n    [[x]]\n\nBack [[After]]", &["[[After]]"]),
+            ("left open, then another", "- ```\n  [[x]]\n- ```\n  [[y]]\n  ```\n- [[After]]", &["[[After]]"]),
+            ("at the margin", "```\n[[x]]\n```\n[[After]]", &["[[After]]"]),
+            ("left open at the margin", "```\n[[x]]\n\n[[y]]", &[]),
+            ("other fence inside", "~~~\n```\n[[x]]\n```\n~~~\n[[After]]", &["[[After]]"]),
+            ("longer fence", "````\n```\n[[x]]\n````\n[[After]]", &["[[After]]"]),
+            ("CRLF", "- ```\r\n  [[x]]\r\n\r\n  ```\r\n[[After]]\r\n", &["[[After]]"]),
+        ];
+        for (name, text, kept) in rows {
+            let blanked = blank_code(text);
+            assert_eq!(blanked.lines().count(), text.lines().count(), "{name}");
+            let left: Vec<&str> = blanked.split_whitespace().filter(|w| w.contains("[[") || w.contains('#')).collect();
+            assert_eq!(left, kept, "{name}");
+        }
     }
 
     #[test]
