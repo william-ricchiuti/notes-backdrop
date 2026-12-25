@@ -129,16 +129,24 @@ impl crate::App {
         let now = presence::now_ms();
         let change = self.presence.update(state, now);
         if change.highlight {
-            eprintln!("[{:.0} ms] obsidian: open note {}", self.ms(), self.presence.active(now).unwrap_or("(none)"));
+            let open = self.presence.active(now).map_or("(none)", |path| self.log_name(path));
+            eprintln!("[{:.0} ms] obsidian: open note {open}", self.ms());
             self.refresh_highlight();
         }
         if let Some(path) = change.saved {
             let id = self.shown.as_ref().and_then(|sh| node_for_path(&sh.graph, &path).map(|i| sh.graph.nodes[i].id.clone()));
-            eprintln!("[{:.0} ms] obsidian: saved {path}", self.ms());
+            eprintln!("[{:.0} ms] obsidian: saved {}", self.ms(), self.log_name(&path));
             if let Some(id) = id {
                 self.burst_notes(vec![id]);
             }
         }
+    }
+
+    /// The note's path for the log, unless the wallpaper leaves the note out: the plugin
+    /// doesn't know which folders are ignored, and logs get pasted into bug reports.
+    fn log_name<'a>(&self, path: &'a str) -> &'a str {
+        let shown = self.shown.as_ref().is_some_and(|sh| node_for_path(&sh.graph, path).is_some());
+        if shown { path } else { "(not on the wallpaper)" }
     }
 
     /// Forgets the plugin's state (the folder closed), taking its highlight off the picture.
@@ -163,7 +171,7 @@ impl crate::App {
     fn refresh_highlight(&mut self) {
         self.apply_style();
         if let Some(s) = self.shown.take() {
-            let look = self.look_for(&s.graph, &s.layout);
+            let look = self.look_for(s.generation, &s.graph, &s.layout);
             self.shown = Some(crate::Shown { look, ..s });
         }
         self.invalidate_scene();

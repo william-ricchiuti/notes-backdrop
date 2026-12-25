@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
 use vw_core::config::{self, Config, ConfigWatcher};
-use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph};
+use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph, PositionCache};
 use vw_core::rules::{self, Away, Recheck};
 use vw_core::vault::{Graph, MAX_FILES, SourceKind, Vault, VaultEvent, VaultWatcher, arm, sample_graph};
 use displays::Geom;
@@ -732,8 +732,7 @@ impl App {
             engine.stop();
         }
         if self.engine_cached
-            && let Err(e) = std::fs::remove_file(&self.args.cache)
-            && e.kind() != std::io::ErrorKind::NotFound
+            && let Err(e) = PositionCache::remove(&self.args.cache)
         {
             eprintln!("layout cache: {e}");
         }
@@ -809,10 +808,17 @@ impl App {
         self.sent.push((graph, layout));
     }
 
-    fn look_for(&self, graph: &Graph, layout: &LayoutGraph) -> Look {
+    /// The look of the graph with this layout generation.
+    fn look_for(&self, generation: u64, graph: &Graph, layout: &LayoutGraph) -> Look {
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
         let mut look = derive_look(graph, layout, &self.cfg, &LookContext { now_ms, light: false });
         self.presence.apply(&mut look, graph, layout, &self.style, now_ms);
+        if self.hide_after.is_some_and(|g| generation <= g) {
+            // Some of these notes were just hidden. Which ones isn't known until the folder
+            // has been read again, which can take a while: no names until then.
+            look.labels.clear();
+            look.label_count = 0;
+        }
         look
     }
 
@@ -852,7 +858,7 @@ impl App {
                 let (graph, layout) = (self.sent[0].0.clone(), self.sent[0].1.clone());
                 // A new graph always gets a new look: tags, dates and sizes count too,
                 // not only the notes and links.
-                let look = self.look_for(&graph, &layout);
+                let look = self.look_for(frame.generation, &graph, &layout);
                 same = old.is_some_and(|s| same_picture((&s.layout, &s.look, &s.positions), (&layout, &look, &frame.positions)));
                 Shown { generation: frame.generation, graph, layout, look, positions: frame.positions }
             }
@@ -936,18 +942,24 @@ impl App {
         if old.hide_menu_bar_icon != self.cfg.hide_menu_bar_icon || old.show_in_dock != self.cfg.show_in_dock {
             self.apply_app_prefs();
         }
-        if let Some(s) = self.shown.take() {
-            let look = self.look_for(&s.graph, &s.layout);
-            self.shown = Some(Shown { look, ..s });
-        }
-        if rules::hides_more(&old.ignore_paths, &self.cfg.ignore_paths) {
+        let hides = rules::hides_more(&old.ignore_paths, &self.cfg.ignore_paths);
+        if hides {
             self.hide_after = Some(self.sent_base + self.sent.len() as u64);
+        }
+        if let Some(s) = self.shown.take() {
+            let look = self.look_for(s.generation, &s.graph, &s.layout);
+            self.shown = Some(Shown { look, ..s });
         }
         if vault_changed {
             // A background reload never pops the folder picker; the menu says what to do.
             self.open_vault_or_ask(false);
         }
-        self.invalidate_scene();
+        if hides {
+            // Also while paused: the names go now.
+            self.redraw_scene();
+        } else {
+            self.invalidate_scene();
+        }
         if let Some(s) = &self.settings {
             s.config_changed();
         }
@@ -1566,7 +1578,7 @@ impl App {
         // Displays may have changed while asleep, and recency colours age.
         self.sync_displays(event_loop);
         if let Some(s) = self.shown.take() {
-            let look = self.look_for(&s.graph, &s.layout);
+            let look = self.look_for(s.generation, &s.graph, &s.layout);
             let changed = look != s.look;
             self.shown = Some(Shown { look, ..s });
             if changed {
