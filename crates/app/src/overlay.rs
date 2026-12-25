@@ -146,7 +146,8 @@ impl GlowOverlay {
 
     /// Redraws the overlay from the renderer's current glow layer. Call after
     /// `set_scene`. Hides the layer when there is no glow. False when there was nothing to
-    /// draw into (it happens around waking and display changes): the old glow is still up.
+    /// draw into (it happens around waking and display changes). The layer is hidden then:
+    /// its old picture was made for the old scene.
     #[must_use]
     pub fn draw(&mut self, gpu: &Gpu, renderer: &WallpaperRenderer, style: &SceneStyle) -> bool {
         let size = renderer.glow_size().filter(|_| renderer.has_glow() && style.glow > 0.0);
@@ -161,6 +162,7 @@ impl GlowOverlay {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 self.surface.configure(&gpu.device, &self.config);
+                self.layer.setHidden(true);
                 return false;
             }
         };

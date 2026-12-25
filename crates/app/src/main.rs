@@ -1222,7 +1222,7 @@ impl App {
             }
         }
         eprintln!("scene drawn in {:.1} ms{}", t0.elapsed().as_secs_f64() * 1000.0, if glow_drawn { "" } else { ", but not its glow" });
-        // Without its glow the old glow would lie over the new picture: still owed.
+        // The picture is up without its glow: still owed.
         s.frame_dirty = !glow_drawn;
     }
 
