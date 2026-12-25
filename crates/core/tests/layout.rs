@@ -247,6 +247,26 @@ fn a_new_file_in_a_big_folder_leaves_the_others_alone() {
 }
 
 #[test]
+fn files_added_one_at_a_time_do_not_pile_up() {
+    let mut g = Graph::default();
+    g.nodes.push(Node { id: "hub".into(), ..Default::default() });
+    for i in 0..300 {
+        add_linked(&mut g, &format!("f{i}"), "hub");
+    }
+    let (engine, rx) = spawn(opts(), None, 50);
+    engine.set_graph(g.clone());
+    let mut last = settled_frame(&rx).0;
+    for i in 0..40 {
+        add_linked(&mut g, &format!("new{i}"), "hub");
+        engine.set_graph(g.clone());
+        last = settled_frame(&rx).0;
+    }
+    let p = &last.positions;
+    let piled = (0..p.len()).flat_map(|i| (0..i).map(move |j| (i, j))).filter(|&(i, j)| (p[i][0] - p[j][0]).hypot(p[i][1] - p[j][1]) < 4.0).count();
+    assert_eq!(piled, 0, "pairs of files on top of each other");
+}
+
+#[test]
 fn timeline_follows_edits_and_days() {
     const DAY: f64 = 86.4e6;
     let dir = tempfile::tempdir().unwrap();

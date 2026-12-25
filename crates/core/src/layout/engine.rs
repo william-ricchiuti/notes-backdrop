@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::{LayoutGraph, LayoutKind, LayoutOptions, PositionCache, Simulation, place, usable};
+use super::{HUB_LINKS, LayoutGraph, LayoutKind, LayoutOptions, PositionCache, Simulation, place, usable};
 use crate::vault::Graph;
 
 /// Positions published by the engine.
@@ -41,9 +41,6 @@ const COLD_ALPHA: f64 = 1.0;
 const WARM_ALPHA: f64 = 0.25;
 const OPTIONS_ALPHA: f64 = 0.8;
 const MAX_TICKS: u64 = 600;
-/// A changed note with more links than this moves without taking its neighbours along:
-/// one new file in a big folder shouldn't lay out the whole folder again.
-const HUB_LINKS: usize = 32;
 const DAY_MS: f64 = 86_400_000.0;
 
 impl LayoutEngine {

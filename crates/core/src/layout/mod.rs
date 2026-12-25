@@ -184,6 +184,10 @@ fn usable(p: &[f64; 4]) -> bool {
     p[0].abs() < 1e6 && p[1].abs() < 1e6 && p[2].is_finite() && p[3].is_finite()
 }
 
+/// A changed note with more links than this moves without taking its neighbours along:
+/// one new file in a big folder shouldn't lay out the whole folder again.
+const HUB_LINKS: usize = 32;
+
 /// Starting state for a simulation: positions and velocities, plus how many nodes
 /// kept a previous position.
 pub struct Placement {
@@ -209,7 +213,8 @@ fn id_noise(id: &str) -> (f64, f64) {
 }
 
 /// Positions for `graph`: previous positions where known; new notes next to the
-/// notes they link to (with a little jitter), or scattered near the centre.
+/// notes they link to (with a little jitter), at the edge of a big folder's cloud, or
+/// scattered near the centre.
 pub fn place(graph: &LayoutGraph, previous: &HashMap<String, [f64; 4]>, opts: &LayoutOptions) -> Placement {
     let n = graph.len();
     let mut p = Placement { x: vec![f64::NAN; n], y: vec![f64::NAN; n], vx: vec![0.0; n], vy: vec![0.0; n], kept: 0 };
@@ -235,6 +240,23 @@ pub fn place(graph: &LayoutGraph, previous: &HashMap<String, [f64; 4]>, opts: &L
             sum[t].2 += 1;
         }
     }
+    // Around each note, the notes linked only to it: their squared distances and count.
+    let mut leaves = vec![(0.0, 0u32); n];
+    for (hub, leaf) in graph.links.iter().flat_map(|&(s, t)| [(s as usize, t as usize), (t as usize, s as usize)]) {
+        if known[hub] && known[leaf] && graph.degree[leaf] == 1 {
+            leaves[hub].0 += (p.x[leaf] - p.x[hub]).powi(2) + (p.y[leaf] - p.y[hub]).powi(2);
+            leaves[hub].1 += 1;
+        }
+    }
+    let mut rim = vec![0.0; n];
+    for &(s, t) in &graph.links {
+        for (hub, leaf) in [(s as usize, t as usize), (t as usize, s as usize)] {
+            if graph.degree[leaf] == 1 && leaves[hub].1 as usize > HUB_LINKS {
+                // The radius of an even disc with this mean square distance.
+                rim[leaf] = (2.0 * leaves[hub].0 / f64::from(leaves[hub].1)).sqrt();
+            }
+        }
+    }
     let spread = opts.width.min(opts.height) * 0.4;
     for (i, &was_known) in known.iter().enumerate() {
         if was_known {
@@ -242,7 +264,12 @@ pub fn place(graph: &LayoutGraph, previous: &HashMap<String, [f64; 4]>, opts: &L
         }
         let (a, b) = id_noise(&graph.id[i]);
         let (sx, sy, c) = sum[i];
-        if c > 0 {
+        if c > 0 && rim[i] > 0.0 {
+            // The others stay pinned, so there is no room for it in their middle.
+            let (angle, dist) = (a * std::f64::consts::TAU, rim[i] * (1.0 + b * 0.1));
+            p.x[i] = sx / f64::from(c) + angle.cos() * dist;
+            p.y[i] = sy / f64::from(c) + angle.sin() * dist;
+        } else if c > 0 {
             p.x[i] = sx / f64::from(c) + (a - 0.5) * 20.0;
             p.y[i] = sy / f64::from(c) + (b - 0.5) * 20.0;
         } else {
