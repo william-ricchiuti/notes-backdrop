@@ -58,6 +58,16 @@ pub struct BurstInstance {
     pub progress: f32,
 }
 
+/// A sprite as the GPU gets it. `origin` is where the actor sits on screen: the shader
+/// seeds its random shape from that, not from the atlas cell, so every frame of a
+/// strip has the same shape and an ink bleed matches its printed dot.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct CellInstance {
+    sprite: BurstInstance,
+    origin: [f32; 2],
+}
+
 /// Must match `FRONT_SLACK` in burst.wgsl.
 const FRONT_SLACK: f32 = 1.2;
 
@@ -230,9 +240,9 @@ impl BurstRenderer {
             ..Default::default()
         });
         let instance = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<BurstInstance>() as u64,
+            array_stride: std::mem::size_of::<CellInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Float32, 3 => Float32x4, 4 => Float32],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Float32, 3 => Float32x4, 4 => Float32, 5 => Float32x2],
         };
         let pipeline = |fs: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -286,7 +296,7 @@ impl BurstRenderer {
         let (placed, size) = pack(actors, scale);
         // Every frame as one instance at its cell centre, in atlas points; grouped
         // by kind so each kind is one instanced draw.
-        let mut instances: Vec<BurstInstance> = Vec::new();
+        let mut instances: Vec<CellInstance> = Vec::new();
         let mut ranges = Vec::new();
         for &kind in &KINDS {
             let start = instances.len() as u32;
@@ -296,7 +306,8 @@ impl BurstRenderer {
                     let cx = origin[0] as f32 + (k * cell) as f32 + cell as f32 * 0.5;
                     let cy = origin[1] as f32 + cell as f32 * 0.5;
                     let progress = if n > 1 { k as f32 / (n - 1) as f32 } else { a.sprite.progress };
-                    instances.push(BurstInstance { center: [cx / scale, cy / scale], progress, ..a.sprite });
+                    let sprite = BurstInstance { center: [cx / scale, cy / scale], progress, ..a.sprite };
+                    instances.push(CellInstance { sprite, origin: a.at(0.0).0 });
                 }
             }
             ranges.push((kind, start..instances.len() as u32));
@@ -464,6 +475,26 @@ mod tests {
         assert!(ring_alpha(&baked, 0, 2, 10.0, 26.0) > 0);
         // Settled: fully transparent, so the still scene shows unchanged.
         assert_eq!(ring_alpha(&baked, 0, 4, 0.0, 100.0), 0);
+    }
+
+    #[test]
+    fn ink_bleed_keeps_its_shape_from_frame_to_frame() {
+        let Some(gpu) = crate::Gpu::headless() else { return };
+        // The same moment baked into three different atlas cells.
+        let still = BurstInstance { progress: 0.4, ..sprite(22.0) };
+        let actors = vec![BurstActor::fixed(BurstKind::InkBleed, still, 1, [0.0, 1.0], [50.0, 40.0]); 3];
+        let baked = BurstRenderer::new(&gpu).bake(&gpu, &actors, 2.0).unwrap();
+        let cell = |k: usize| -> Vec<u8> {
+            let a = &baked.actors[k];
+            let row = |y: u32| ((a.origin[1] + y) * baked.size[0] + a.origin[0]) as usize * 4;
+            (0..a.cell).flat_map(|y| baked.rgba[row(y)..row(y) + a.cell as usize * 4].to_vec()).collect()
+        };
+        let first = cell(0);
+        for k in 1..3 {
+            // A few pixels may round differently; the shape may not change.
+            let off = first.iter().zip(cell(k)).filter(|(a, b)| a.abs_diff(*b) > 2).count();
+            assert!(off * 200 < first.len(), "cell {k}: {off} of {} bytes differ", first.len());
+        }
     }
 
     #[test]

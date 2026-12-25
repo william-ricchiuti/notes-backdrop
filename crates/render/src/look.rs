@@ -151,9 +151,20 @@ fn tuning(cfg: &Config, nodes: usize, links: usize) -> Tuning {
         label_min_importance: min_imp.max(pick(0.42, 0.28, 0.0)),
         edge_coloring: cfg.edge_coloring,
         link_opacity_scale: pick(0.78, 0.9, 1.0),
-        halo_alpha: halos(pick(0.05, 0.08, 0.11)),
+        // Big vaults' halos overlap across the whole graph: keep their sum faint.
+        halo_alpha: halos(pick(0.03, 0.08, 0.11)),
         halo_radius_boost: pick(0.85, 0.95, 1.0),
     }
+}
+
+/// Whether two graphs, with their looks and positions, draw exactly the same picture (for
+/// the same config and screen). True for most saves, which only change a note's time.
+pub fn same_picture(old: (&LayoutGraph, &Look, &[[f32; 2]]), new: (&LayoutGraph, &Look, &[[f32; 2]])) -> bool {
+    // Named one by one, so a new field has to be thought about here. The scene never
+    // reads `mtime`: age and recency reach it as colours and labels, in the look.
+    let LayoutGraph { id, tag, ghost, mtime: _, links, degree, radius } = old.0;
+    let n = new.0;
+    *id == n.id && *tag == n.tag && *ghost == n.ghost && *links == n.links && *degree == n.degree && *radius == n.radius && old.1 == new.1 && old.2 == new.2
 }
 
 /// Derives the look. `graph` and `layout` describe the same graph in the same node
@@ -168,7 +179,9 @@ pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &Look
     };
     let background = rgb(background_hex).unwrap_or([10, 10, 15]);
     let accent = ensure_contrast(rgb(accent_hex).unwrap_or([124, 92, 255]), background, 1.8);
-    let palette = palette_colors(cfg.palette);
+    // Palette colours get a floor too: some are nearly the background's own colour
+    // (Viridis starts at dark purple). Colours picked per tag are left as chosen.
+    let palette = palette_colors(cfg.palette).map(|p| p.map(|c| ensure_contrast(c, background, 2.0)));
 
     // Importance: degree over the best-connected note's degree (at least 1).
     let max_deg = layout.degree.iter().copied().max().unwrap_or(0).max(1);
@@ -192,6 +205,8 @@ pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &Look
     let focus = focus_set(graph, layout, cfg, ctx.now_ms);
     let in_focus = |i: usize| focus.as_ref().is_none_or(|f| f[i]);
 
+    // Tags are one whatever their case, so a colour set for "project" colours "Project".
+    let any_case: HashMap<String, &String> = cfg.tag_colors.iter().map(|(t, h)| (t.to_lowercase(), h)).collect();
     let mut folder_cache: HashMap<&str, Rgb> = HashMap::new();
     let mut rgb_base: Vec<Rgb> = Vec::with_capacity(n);
     let mut dim = vec![false; n];
@@ -213,7 +228,9 @@ pub fn derive_look(graph: &Graph, layout: &LayoutGraph, cfg: &Config, ctx: &Look
             },
             // Tag and recency both colour by tag; recency also dims stale notes.
             NodeColorMode::Tag | NodeColorMode::Recency => {
-                let custom = tags[i].and_then(|t| cfg.tag_colors.get(t)).and_then(|h| rgb(h));
+                let custom = tags[i]
+                    .and_then(|t| cfg.tag_colors.get(t).or_else(|| any_case.get(&t.to_lowercase()).copied()))
+                    .and_then(|h| rgb(h));
                 let from_palette = match (tags[i], &palette) {
                     (Some(t), Some(p)) => Some(p[tag_rank.get(t).copied().unwrap_or(0) % p.len()]),
                     _ => None,
@@ -577,6 +594,34 @@ mod tests {
 
     const ACCENT: &str = "#7c5cff";
 
+    /// The graph as saved again with one change, compared with the picture before it.
+    fn redraws(cfg: &Config, edit: impl Fn(&mut Graph)) -> bool {
+        let (old, mut new) = (sample(), sample());
+        edit(&mut new);
+        let (a, b) = (LayoutGraph::from_graph(&old), LayoutGraph::from_graph(&new));
+        assert_eq!((&a.id, &a.links), (&b.id, &b.links), "an edit that keeps the notes and links");
+        let pos = vec![[1.0, 2.0]; a.len()];
+        !same_picture((&a, &look_with(&old, cfg, false), &pos), (&b, &look_with(&new, cfg, false), &pos))
+    }
+
+    #[test]
+    fn an_edit_redraws_only_when_the_picture_changes() {
+        let plain = Config::default();
+        let saved = |g: &mut Graph| g.nodes[4].mtime = Some(NOW);
+        assert!(!redraws(&plain, |_| ()), "nothing changed");
+        assert!(!redraws(&plain, saved), "a save under tag colours looks the same");
+        for mode in [NodeColorMode::Age, NodeColorMode::Recency] {
+            assert!(redraws(&Config { node_color_mode: mode, ..Config::default() }, saved), "{mode:?}: a save changes the colour");
+        }
+        let palette = Config { tag_colors: [("beta".to_string(), "#ff0000".to_string())].into(), ..Config::default() };
+        assert!(redraws(&palette, |g| g.nodes[6].tag = Some("beta".into())), "a new tag changes the colour");
+        assert!(redraws(&plain, |g| g.nodes[1].weight = Some(400.0)), "a bigger file is a bigger dot");
+        let g = sample();
+        let (l, look) = (LayoutGraph::from_graph(&g), look(&plain));
+        let (a, b) = (vec![[0.0; 2]; l.len()], vec![[1.0; 2]; l.len()]);
+        assert!(!same_picture((&l, &look, &a), (&l, &look, &b)), "moved notes redraw");
+    }
+
     #[test]
     fn default_tag_mode_uses_accent_for_everyone() {
         let l = look(&Config::default());
@@ -597,7 +642,8 @@ mod tests {
         assert_eq!(rgb3(l.node_color[6]), hex(ACCENT));
         assert_eq!(rgb3(l.node_color[7]), hex(ACCENT));
         let cfg = Config { palette: Palette::Viridis, ..Config::default() };
-        assert_eq!(rgb3(look(&cfg).node_color[0]), hex(VIRIDIS[0]));
+        // Viridis' first colour is too dark for the background, so it is lifted.
+        assert_ne!(rgb3(look(&cfg).node_color[0]), hex(VIRIDIS[0]));
     }
 
     #[test]
@@ -610,6 +656,11 @@ mod tests {
         assert_eq!(rgb3(l.node_color[5]), hex("#123456"));
         // An invalid override falls through to the palette.
         assert_eq!(rgb3(l.node_color[0]), hex(NEON[0]));
+        // Another spelling of the tag still counts; the exact one wins.
+        cfg.tag_colors.insert("BETA".into(), "#abcdef".into());
+        assert_eq!(rgb3(look(&cfg).node_color[4]), hex("#123456"));
+        cfg.tag_colors.remove("beta");
+        assert_eq!(rgb3(look(&cfg).node_color[4]), hex("#abcdef"));
     }
 
     #[test]
@@ -722,6 +773,20 @@ mod tests {
         assert_ne!(c, hex("#111111"));
         let c = [(c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8];
         assert!(contrast_ratio(c, [10, 10, 15]) >= 1.8);
+    }
+
+    #[test]
+    fn every_palette_shows_on_dark_and_light() {
+        use Palette::*;
+        for palette in [Aurora, Riso, Metro, Pastel, Earth, Neon, Viridis, Mono] {
+            for background in ["#0a0a0f", "#efe4c9"] {
+                let cfg = Config { palette, background: background.into(), ..Config::default() };
+                for i in [0, 4] {
+                    let c = rgb3(look(&cfg).node_color[i]).map(|v| (v * 255.0).round() as u8);
+                    assert!(contrast_ratio(c, rgb(background).unwrap()) >= 1.95, "{palette:?} on {background}: {c:?}");
+                }
+            }
+        }
     }
 
     #[test]

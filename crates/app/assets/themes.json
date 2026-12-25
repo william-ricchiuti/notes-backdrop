@@ -13,7 +13,8 @@
     "native": true,
     "preview": "/themes/night-sky.jpg",
     "dark": true,
-    "description": "Notes as stars and tags as constellations. With motion on, the starlight twinkles slowly."
+    "description": "Notes as stars and tags as constellations. With motion on, the starlight twinkles slowly.",
+    "ignores": ["accent", "background", "palette", "nodeColorMode", "recencyDays", "tagColors", "nodeGlow", "glowIntensity", "edgeStyle", "edgeColoring", "linkOpacity", "clusterHalos", "glowBreathing", "glowBreathingSpeed", "glowBreathingDepth", "chromaticBloom", "chromaticBloomIntensity", "depthOfField", "backgroundGradient", "grain", "vignette", "labelFont", "labelStyle.mode", "labelStyle.backgroundAlpha"]
   },
   {
     "id": "pulse",
@@ -21,7 +22,8 @@
     "native": true,
     "preview": "/themes/pulse.jpg",
     "dark": true,
-    "description": "A still graph. With motion on, saving a note sends light along its links, then it settles."
+    "description": "A still graph. With motion on, saving a note sends light along its links, then it settles.",
+    "ignores": ["accent", "background", "palette", "nodeColorMode", "recencyDays", "tagColors", "nodeGlow", "glowIntensity", "edgeStyle", "edgeColoring", "linkOpacity", "clusterHalos", "glowBreathing", "glowBreathingSpeed", "glowBreathingDepth", "chromaticBloom", "chromaticBloomIntensity", "depthOfField", "backgroundGradient", "grain", "vignette", "labelFont", "labelStyle.mode", "labelStyle.backgroundAlpha"]
   },
   {
     "id": "aurora-lite",
@@ -29,7 +31,8 @@
     "native": true,
     "preview": "/themes/aurora-lite.jpg",
     "dark": true,
-    "description": "Soft curtains of colour rise over your biggest tag clusters. With motion on, they breathe slowly."
+    "description": "Soft curtains of colour rise over your biggest tag clusters. With motion on, they breathe slowly.",
+    "ignores": ["accent", "background", "palette", "nodeColorMode", "recencyDays", "tagColors", "nodeGlow", "glowIntensity", "edgeStyle", "edgeColoring", "linkOpacity", "clusterHalos", "glowBreathing", "glowBreathingSpeed", "glowBreathingDepth", "chromaticBloom", "chromaticBloomIntensity", "depthOfField", "backgroundGradient", "grain", "vignette", "labelFont", "labelStyle.mode", "labelStyle.backgroundAlpha"]
   },
   {
     "id": "ink-paper",
@@ -37,7 +40,8 @@
     "native": true,
     "preview": "/themes/ink-paper.jpg",
     "dark": false,
-    "description": "A printed plate: ink on warm paper, fully still. With motion on, saving a note bleeds ink for two seconds."
+    "description": "A printed plate: ink on warm paper, fully still. With motion on, saving a note bleeds ink for two seconds.",
+    "ignores": ["accent", "background", "palette", "nodeColorMode", "recencyDays", "tagColors", "nodeGlow", "glowIntensity", "edgeStyle", "edgeColoring", "linkOpacity", "clusterHalos", "glowBreathing", "glowBreathingSpeed", "glowBreathingDepth", "chromaticBloom", "chromaticBloomIntensity", "depthOfField", "backgroundGradient", "grain", "vignette", "labelFont", "labelStyle.mode", "labelStyle.backgroundAlpha"]
   },
   {
     "id": "aurora",

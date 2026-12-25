@@ -1,0 +1,36 @@
+# Once a week, and by hand: build what a release would (packaging/release.sh --dry-run), so that
+# a broken packaging script, Intel build or App Store package shows before release day. Nothing
+# is signed, uploaded or published, and no secret is used.
+name: Packaging dry run
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Full history: the commit count is the build number.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, 2026-11-08
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: The packaging tests, on macOS's own bash
+        run: for t in release appcast ci-green cask; do echo "== $t"; /bin/bash "packaging/tests/$t.sh"; done
+
+      - name: Dry run
+        run: |
+          V="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' crates/app/Cargo.toml | head -n 1)"
+          packaging/release.sh "$V" --dry-run

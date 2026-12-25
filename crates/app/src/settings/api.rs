@@ -7,11 +7,12 @@
 //! | Request | Answer |
 //! |---|---|
 //! | `GET /`, `/settings.html` | the page |
-//! | `GET /presets.json`, `/presets/<id>.jpg` | built-in presets and their thumbnails |
+//! | `GET /presets.json`, `/presets/<id>.jpg` | the built-in presets this app can draw, and their thumbnails |
 //! | `GET /themes/<id>.jpg` | native theme previews |
 //! | `GET /api/config` | the config on disk, minus `vaultPath` |
 //! | `POST /api/config` | validate a patch (all or nothing), save atomically, return the new config |
-//! | `GET /api/defaults` | the default config, with motion off (as for a new install) |
+//! | `GET /api/problems` | what is wrong in `config.json` and `custom-presets.json`, as lines of text |
+//! | `GET /api/defaults` | what "Reset to defaults" sets: a new install's config, minus the folder's own settings |
 //! | `GET /api/themes` | `[{ id, name, description, dark, native?, preview? }]` for each of [`config::THEMES`], native themes first |
 //! | `GET /api/tags` | `{ tag: noteCount }`, supplied by the app ([`Backend::tags`]) |
 //! | `GET /api/folder` | the folder on show: path, detected kind and why, cap ([`FolderInfo`], supplied by the app) |
@@ -21,8 +22,8 @@
 //! `/api/state`, `/api/note-of-hour`, `/graph.json` and the wallpaper page itself.
 
 use std::borrow::Cow;
-use std::fs;
-use std::io::{self, Write};
+use std::cell::RefCell;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -31,7 +32,7 @@ use vw_core::vault::{MAX_FILES, SourceKind};
 use wry::http::{Method, Request, Response, StatusCode, header};
 
 const SETTINGS_HTML: &[u8] = include_bytes!("../../assets/settings.html");
-const PRESETS_JSON: &[u8] = include_bytes!("../../assets/presets.json");
+const PRESETS_JSON: &str = include_str!("../../assets/presets.json");
 const THEMES_JSON: &str = include_str!("../../assets/themes.json");
 
 macro_rules! thumbnails {
@@ -133,6 +134,10 @@ pub struct Backend {
     pub tags: Vec<(String, usize)>,
     /// The folder on show, supplied by the app.
     pub folder: FolderInfo,
+    /// Text typed on the page and not saved yet, as a config patch.
+    pending: Option<Value>,
+    /// The config as last read.
+    last: RefCell<Option<Config>>,
 }
 
 type Reply = Response<Cow<'static, [u8]>>;
@@ -143,6 +148,26 @@ impl Backend {
             config_path,
             tags: Vec::new(),
             folder: FolderInfo::default(),
+            pending: None,
+            last: RefCell::default(),
+        }
+    }
+
+    /// The page's word on what is typed in its text boxes and not saved yet (`{}`: nothing).
+    pub fn set_pending(&mut self, patch: &str) {
+        self.pending = serde_json::from_str(patch).ok().filter(|v: &Value| v.as_object().is_some_and(|o| !o.is_empty()));
+    }
+
+    /// Saves what was typed and never left its box: the window is closing. An ignored folder
+    /// typed just before Cmd+W must not stay on the desktop.
+    pub fn save_pending(&mut self) {
+        let Some(patch) = self.pending.take() else { return };
+        let saved = self.read_config().and_then(|mut cfg| {
+            let set = cfg.apply_patch(&patch)?;
+            config::save_set(&self.config_path, &cfg, &set).map_err(ConfigError::Io)
+        });
+        if let Err(e) = saved {
+            eprintln!("settings: the last text typed wasn't saved: {e}");
         }
     }
 
@@ -167,14 +192,15 @@ impl Backend {
             (&Method::GET, "/" | "/settings.html") => {
                 asset("text/html; charset=utf-8", SETTINGS_HTML)
             }
-            (&Method::GET, "/presets.json") => asset("application/json", PRESETS_JSON),
+            (&Method::GET, "/presets.json") => ok_json(&presets()),
             (_, "/favicon.ico") => empty(StatusCode::NO_CONTENT),
             (&Method::GET, "/api/config") => match self.read_config() {
                 Ok(c) => ok_json(&safe_config(&c)),
                 Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
             },
             (&Method::POST, "/api/config") => self.post_config(req),
-            (&Method::GET, "/api/defaults") => ok_json(&safe_config(&defaults())),
+            (&Method::GET, "/api/problems") => ok_json(&self.problems()),
+            (&Method::GET, "/api/defaults") => ok_json(&defaults()),
             (&Method::GET, "/api/themes") => ok_json(&themes()),
             (&Method::GET, "/api/tags") => ok_json(&self.tags_json()),
             (&Method::GET, "/api/folder") => ok_json(&self.folder.to_json()),
@@ -194,7 +220,28 @@ impl Backend {
     }
 
     fn read_config(&self) -> Result<Config, ConfigError> {
-        config::load(&self.config_path).map(|s| s.config)
+        // Deleted (or being replaced) while the page is open: the app goes on with the
+        // settings it has, and so does the page. A save of the defaults would lose the
+        // folder and what is hidden in it.
+        if let Some(c) = self.last.borrow().as_ref().filter(|_| !self.config_path.exists()) {
+            return Ok(c.clone());
+        }
+        let config = config::load(&self.config_path)?.config;
+        *self.last.borrow_mut() = Some(config.clone());
+        Ok(config)
+    }
+
+    /// What the user should know about their hand edits: they see the page, not stderr.
+    fn problems(&self) -> Value {
+        let mut out = Vec::new();
+        match config::load(&self.config_path) {
+            Ok(s) => out.extend(s.issues.iter().map(|i| format!("Not used from config.json: {}", i.message))),
+            Err(e) => out.push(format!("config.json can't be read, so changes here can't be saved until it is fixed: {e}")),
+        }
+        if let Err(e) = config::read_presets(&self.presets_path()) {
+            out.push(presets_message(&e));
+        }
+        json!(out)
     }
 
     /// Re-reads the file on every save, so a hand edit made while the window is open is
@@ -214,10 +261,11 @@ impl Backend {
                 );
             }
         };
-        if let Err(e) = cfg.apply_patch(&body) {
-            return error(StatusCode::BAD_REQUEST, &patch_message(&e));
-        }
-        if let Err(e) = config::save(&self.config_path, &cfg) {
+        let set = match cfg.apply_patch(&body) {
+            Ok(keys) => keys,
+            Err(e) => return error(StatusCode::BAD_REQUEST, &patch_message(&e)),
+        };
+        if let Err(e) = config::save_set(&self.config_path, &cfg, &set) {
             return error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 &format!("save failed: {e}"),
@@ -240,8 +288,13 @@ impl Backend {
 
     fn custom_presets(&self, req: &Request<Vec<u8>>) -> Reply {
         let path = self.presets_path();
+        // A file that can't be read is left alone: saving would drop the presets in it.
+        let mut list = match config::read_presets(&path) {
+            Ok(l) => l,
+            Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, &presets_message(&e)),
+        };
         match *req.method() {
-            Method::GET => ok_json(&Value::Array(read_presets(&path))),
+            Method::GET => ok_json(&Value::Array(list)),
             Method::POST => {
                 let body = match json_body(req) {
                     Ok(v) => v,
@@ -282,14 +335,12 @@ impl Backend {
                     "custom": true,
                     "config": Value::Object(patch.clone()),
                 });
-                let mut list = read_presets(&path);
                 list.retain(|p| p.get("name").and_then(Value::as_str) != Some(name.as_str()));
                 list.push(entry);
                 self.write_presets(&path, list)
             }
             Method::DELETE => {
                 let name = query_param(req.uri().query().unwrap_or(""), "name").unwrap_or_default();
-                let mut list = read_presets(&path);
                 list.retain(|p| p.get("name").and_then(Value::as_str) != Some(name.as_str()));
                 self.write_presets(&path, list)
             }
@@ -299,7 +350,7 @@ impl Backend {
 
     fn write_presets(&self, path: &Path, list: Vec<Value>) -> Reply {
         let list = Value::Array(list);
-        match write_atomic(path, &list) {
+        match config::write_atomic(path, &list) {
             Ok(()) => ok_json(&list),
             Err(e) => error(StatusCode::BAD_REQUEST, &e.to_string()),
         }
@@ -312,17 +363,36 @@ fn safe_config(cfg: &Config) -> Value {
     let mut v = serde_json::to_value(cfg).unwrap_or(Value::Object(Map::new()));
     if let Some(o) = v.as_object_mut() {
         o.remove("vaultPath");
+        // The file leaves these out at their defaults. The page always gets them, so that
+        // a reset or a pasted copy sets them too.
+        for (key, default) in [("sourceKind", json!("auto")), ("nodeSize", json!("links"))] {
+            o.entry(key).or_insert(default);
+        }
+        for key in ["hideMenuBarIcon", "showInDock"] {
+            o.entry(key).or_insert(json!(false));
+        }
     }
     v
 }
 
-/// The default config for "Reset to defaults": `parser.js`'s `DEFAULTS`, except that
-/// motion starts off, as it does for a new install (lightness first).
-fn defaults() -> Config {
-    Config {
-        motion_mode: config::MotionMode::Still,
-        ..Config::default()
+/// What "Reset to defaults" posts back: a new install's config, without what belongs to the
+/// chosen folder. Resetting `ignorePaths` would put hidden folders back on the desktop.
+fn defaults() -> Value {
+    let mut v = safe_config(&Config::new_install());
+    if let Some(o) = v.as_object_mut() {
+        o.remove("ignorePaths");
+        o.remove("sourceKind");
     }
+    v
+}
+
+/// The built-in presets this app can draw. `presets.json` also has the web version's other
+/// styles, whose pictures show looks that would come out as Breathing Glow here.
+fn presets() -> Value {
+    let all: Vec<Value> = serde_json::from_str(PRESETS_JSON).unwrap_or_default();
+    let themes = themes();
+    let native = |id: &str| themes.as_array().is_some_and(|t| t.iter().any(|t| t["id"] == id && t["native"] == true));
+    all.into_iter().filter(|p| native(p["config"]["theme"].as_str().unwrap_or("default"))).collect()
 }
 
 /// The theme list in `themes.json` order (native themes first, then the web version's,
@@ -353,36 +423,6 @@ fn themes() -> Value {
     Value::Array(out)
 }
 
-fn read_presets(path: &Path) -> Vec<Value> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| match v {
-            Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .unwrap_or_default()
-}
-
-/// `writeConfigFile`: 2-space JSON, temp file then rename.
-fn write_atomic(path: &Path, value: &Value) -> io::Result<()> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-    let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
-    let written = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
-}
-
 /// A JSON request body. Like the web version: 415 unless the header is exactly
 /// `application/json`, 400 if the body doesn't parse.
 fn json_body(req: &Request<Vec<u8>>) -> Result<Value, (StatusCode, String)> {
@@ -398,6 +438,10 @@ fn json_body(req: &Request<Vec<u8>>) -> Result<Value, (StatusCode, String)> {
     }
     serde_json::from_slice(req.body())
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))
+}
+
+fn presets_message(e: &io::Error) -> String {
+    format!("custom-presets.json can't be read, so your saved presets are missing and new ones can't be saved: {e}")
 }
 
 fn patch_message(e: &ConfigError) -> String {
@@ -483,6 +527,8 @@ fn not_found() -> Reply {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn temp_backend(tag: &str) -> Backend {
@@ -599,11 +645,88 @@ mod tests {
         let b = temp_backend("defaults");
         let defaults = body(&b.handle(&req("GET", "vw://app/api/defaults", None)));
         assert_eq!(defaults["motionMode"], "still", "reset keeps motion off");
+        let r = b.handle(&req(
+            "POST",
+            "vw://app/api/config",
+            Some(json!({ "ignorePaths": ["Private"], "hideMenuBarIcon": true, "nodeSize": "fileSize", "sourceKind": "folder" })),
+        ));
+        assert_eq!(r.status(), 200);
         assert_eq!(
             b.handle(&req("POST", "vw://app/api/config", Some(defaults)))
                 .status(),
             200
         );
+        let after = config::load(&b.config_path).unwrap().config;
+        assert_eq!(after.ignore_paths, ["Private"], "hidden folders stay hidden");
+        assert_eq!(after.source_kind, SourceKind::Folder);
+        assert!(!after.hide_menu_bar_icon && after.node_size == config::NodeSize::Links);
+        let _ = fs::remove_dir_all(b.config_path.parent().unwrap());
+    }
+
+    #[test]
+    fn builtin_presets_are_ones_the_app_draws() {
+        let list = presets();
+        let list = list.as_array().unwrap();
+        assert_eq!(list.len(), 18);
+        let keys = |p: &Value| p["config"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        for p in list {
+            assert_eq!(p["config"]["theme"], "default", "{}", p["name"]);
+            // The same keys in each, or one look's settings stay behind in the next.
+            assert_eq!(keys(p), keys(&list[0]), "{}", p["name"]);
+        }
+    }
+
+    #[test]
+    fn text_typed_just_before_closing_is_saved() {
+        let mut b = temp_backend("pending");
+        config::save(&b.config_path, &Config { zoom: 2.0, ..Config::default() }).unwrap();
+        b.set_pending(r#"{"ignorePaths":["Priv"]}"#);
+        b.set_pending(r#"{"ignorePaths":["Private"],"focusNote":"Home"}"#);
+        b.save_pending();
+        let c = config::load(&b.config_path).unwrap().config;
+        assert_eq!((c.ignore_paths, c.focus_note.as_str(), c.zoom), (vec!["Private".to_string()], "Home", 2.0));
+        // Saved by the page itself: nothing is left to do.
+        b.set_pending(r#"{"focusNote":"x"}"#);
+        b.set_pending("{}");
+        b.save_pending();
+        assert_eq!(config::load(&b.config_path).unwrap().config.focus_note, "Home");
+        // A file that can't be read is left alone.
+        fs::write(&b.config_path, "{ broken").unwrap();
+        b.set_pending(r#"{"focusNote":"x"}"#);
+        b.save_pending();
+        assert_eq!(fs::read_to_string(&b.config_path).unwrap(), "{ broken");
+    }
+
+    #[test]
+    fn a_config_deleted_under_the_open_page_loses_nothing() {
+        let b = temp_backend("deleted");
+        let before =
+            Config { vault_path: Some("/v".into()), ignore_paths: vec!["Private".into()], ..Config::default() };
+        config::save(&b.config_path, &before).unwrap();
+        assert_eq!(b.handle(&req("GET", "/api/config", None)).status(), StatusCode::OK);
+        fs::remove_file(&b.config_path).unwrap();
+        assert_eq!(body(&b.handle(&req("GET", "/api/config", None)))["ignorePaths"], json!(["Private"]));
+        assert_eq!(b.handle(&req("POST", "/api/config", Some(json!({ "zoom": 2 })))).status(), StatusCode::OK);
+        assert_eq!(config::load(&b.config_path).unwrap().config, Config { zoom: 2.0, ..before });
+    }
+
+    #[test]
+    fn hand_edit_mistakes_are_reported_and_kept() {
+        let b = temp_backend("mistakes");
+        fs::create_dir_all(b.config_path.parent().unwrap()).unwrap();
+        fs::write(&b.config_path, r##"{"tagColors": {"a": "#112233", "b": "#fff"}, "newKey": 1}"##).unwrap();
+        let damaged = r#"[{"name":"A"},]"#;
+        fs::write(b.presets_path(), damaged).unwrap();
+        let problems = body(&b.handle(&req("GET", "vw://app/api/problems", None)));
+        assert_eq!(problems.as_array().unwrap().len(), 2, "{problems}");
+        assert_eq!(b.handle(&req("POST", "vw://app/api/config", Some(json!({ "grain": false })))).status(), 200);
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&b.config_path).unwrap()).unwrap();
+        assert_eq!((&saved["tagColors"]["b"], &saved["newKey"]), (&json!("#fff"), &json!(1)));
+
+        let save = json!({ "name": "B", "config": {} });
+        assert_eq!(b.handle(&req("POST", "vw://app/api/custom-presets", Some(save))).status(), 500);
+        assert_eq!(b.handle(&req("DELETE", "vw://app/api/custom-presets?name=A", None)).status(), 500);
+        assert_eq!(fs::read_to_string(b.presets_path()).unwrap(), damaged);
         let _ = fs::remove_dir_all(b.config_path.parent().unwrap());
     }
 
@@ -644,7 +767,7 @@ mod tests {
             None,
         ));
         assert_eq!(body(&r), json!([]));
-        assert_eq!(read_presets(&b.presets_path()), Vec::<Value>::new());
+        assert_eq!(config::read_presets(&b.presets_path()).unwrap(), Vec::<Value>::new());
         let _ = fs::remove_dir_all(b.config_path.parent().unwrap());
     }
 

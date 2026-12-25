@@ -2,7 +2,7 @@
 // `vw-dump`. Usage: node dump-js.js <parser.js> <vault> [--ignore p]... [--no-unresolved] [--excerpts]
 const fs = require('fs');
 const [parserPath, vault, ...rest] = process.argv.slice(2);
-const { scanVaultEntries, materializeGraph, noteExcerpt } = require(parserPath);
+const { scanVaultEntries, materializeGraph, noteExcerpt, collectHiddenNotes } = require(parserPath);
 const ignore = [];
 let showUnresolvedLinks = true, excerpts = false;
 for (let i = 0; i < rest.length; i++) {
@@ -12,13 +12,15 @@ for (let i = 0; i < rest.length; i++) {
 }
 // parser.js logs duplicate-basename notes to stdout; keep stdout for the JSON.
 console.log = (...a) => process.stderr.write(a.join(' ') + '\n');
-scanVaultEntries(vault, ignore).then(entries => {
+scanVaultEntries(vault, ignore).then(async entries => {
   if (excerpts) {
     const out = {};
     for (const p of [...entries.keys()].sort()) out[p] = noteExcerpt(fs.readFileSync(p, 'utf8'));
     process.stdout.write(JSON.stringify(out) + '\n');
     return;
   }
-  const r = materializeGraph(entries, vault, { showUnresolvedLinks });
+  // Names of ignored notes, so links to them leave no dot (web versions that know them).
+  const hidden = collectHiddenNotes ? await collectHiddenNotes(vault, ignore) : undefined;
+  const r = materializeGraph(entries, vault, { showUnresolvedLinks, hidden });
   process.stdout.write(JSON.stringify({ nodes: r.nodes, links: r.links, tagged: r.tagged, discoveredTags: r.discoveredTags }) + '\n');
 });

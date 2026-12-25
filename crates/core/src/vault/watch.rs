@@ -1,88 +1,102 @@
 //! Watching the vault and publishing a fresh [`Graph`] after edits.
 //!
-//! FSEvents batches changes; the debouncer adds a short quiet window on top so a burst
-//! (a save that writes a temp file and renames it, a sync client landing many files)
-//! becomes one rebuild.
+//! FSEvents batches changes; [`debounce`](crate::debounce) adds a short quiet window on
+//! top so a burst (a save that writes a temp file and renames it, a sync client landing
+//! many files) becomes one rebuild.
 
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use notify::RecursiveMode;
-use notify_debouncer_full::{DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::{Graph, Vault};
+use crate::debounce::{self, Batch, Batches, Handle};
 
 /// How long the vault must be quiet before a batch of changes is applied.
 pub const DEBOUNCE: Duration = Duration::from_millis(100);
 
-/// Keeps the watch alive; dropping it stops watching.
-pub struct VaultWatcher {
-    _debouncer: Debouncer<notify::RecommendedWatcher, NoCache>,
-    _worker: thread::JoinHandle<()>,
+/// What the watcher has to say.
+#[derive(Debug)]
+pub enum VaultEvent {
+    /// The graph after a batch of changes that altered it.
+    Graph(Box<Graph>),
+    /// The folder itself can't be listed any more (moved, renamed, unmounted). The last
+    /// graph sent is the last one read while it was still there.
+    Gone(io::Error),
 }
 
-/// Starts watching `vault`. `on_graph` runs on a background thread with a new graph
-/// each time a batch of changes alters it.
-pub fn watch(mut vault: Vault, on_graph: impl Fn(Graph) + Send + 'static) -> notify::Result<VaultWatcher> {
-    // FSEvents reports real paths (/private/var/... for /var/...), so map event paths
-    // back onto the root the vault was opened with.
-    let root = vault.root().to_path_buf();
-    let real_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
-    // `None` asks for a full rescan; `Some` carries changed paths.
-    let (tx, rx) = mpsc::channel::<Option<Vec<PathBuf>>>();
+/// Keeps the watch alive; dropping it stops watching.
+pub struct VaultWatcher {
+    _watcher: RecommendedWatcher,
+    handle: Handle,
+}
 
-    // No file-id cache: it only pairs up the two halves of a rename, which the vault
-    // doesn't need (both paths are refreshed either way), and building it walks the
-    // whole vault again on top of the scan.
-    let handler = move |result: DebounceEventResult| match result {
-        Ok(events) => {
-            if events.iter().any(|e| e.event.need_rescan()) {
-                let _ = tx.send(None);
-                return;
-            }
-            let mut paths: Vec<PathBuf> = events
-                .into_iter()
-                .flat_map(|e| e.event.paths)
-                .map(|p| rebase(&p, &real_root, &root))
-                .collect();
-            paths.sort();
-            paths.dedup();
-            if std::env::var_os("VW_WATCH_DEBUG").is_some() {
-                eprintln!("watch batch: {paths:?}");
-            }
-            if !paths.is_empty() {
-                let _ = tx.send(Some(paths));
-            }
-        }
-        Err(errors) => {
-            for e in errors {
-                eprintln!("watcher error: {e}");
-            }
-        }
-    };
-    let mut debouncer = new_debouncer_opt::<_, notify::RecommendedWatcher, NoCache>(DEBOUNCE, None, handler, NoCache, notify::Config::default())?;
-    debouncer.watch(vault.root(), RecursiveMode::Recursive)?;
+impl VaultWatcher {
+    /// Has the watcher's thread look whether the folder is still there, which it reports
+    /// with [`VaultEvent::Gone`]. For moments when it may have gone without a file event
+    /// (a drive unmounted, a parent folder renamed).
+    pub fn check_folder(&self) {
+        self.handle.poke();
+    }
+}
 
-    let worker = thread::spawn(move || {
-        while let Ok(first) = rx.recv() {
-            // Fold in anything that queued up while the previous batch was applied.
-            let mut rescan = first.is_none();
-            let mut paths = first.unwrap_or_default();
-            while let Ok(more) = rx.try_recv() {
-                match more {
-                    Some(p) => paths.extend(p),
-                    None => rescan = true,
+/// A folder being watched whose events wait until there is a [`Vault`] to apply them to.
+pub struct ArmedWatch {
+    watcher: RecommendedWatcher,
+    handle: Handle,
+    batches: Batches,
+}
+
+/// Starts watching the folder at `root`. Do this before scanning it, then hand the scan
+/// to [`ArmedWatch::run`]: edits made while the scan ran are then applied, not missed.
+pub fn arm(root: &Path) -> notify::Result<ArmedWatch> {
+    let (mut watcher, handle, batches) = debounce::watcher("folder", DEBOUNCE, |_| true)?;
+    watcher.watch(root, RecursiveMode::Recursive)?;
+    Ok(ArmedWatch { watcher, handle, batches })
+}
+
+/// [`arm`] and [`run`](ArmedWatch::run) in one, for a vault that was just scanned.
+pub fn watch(vault: Vault, on_event: impl Fn(VaultEvent) + Send + 'static) -> notify::Result<VaultWatcher> {
+    arm(vault.root())?.run(vault, on_event)
+}
+
+impl ArmedWatch {
+    /// Keeps `vault` current from here on. `on_event` runs on a background thread.
+    pub fn run(self, mut vault: Vault, on_event: impl Fn(VaultEvent) + Send + 'static) -> notify::Result<VaultWatcher> {
+        let ArmedWatch { watcher, handle, batches } = self;
+        // FSEvents reports real paths (/private/var/... for /var/...), so map event paths
+        // back onto the root the vault was opened with.
+        let root = vault.root().to_path_buf();
+        let real_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let debug = std::env::var_os("VW_WATCH_DEBUG").is_some();
+        let work = move || {
+            // The folder went missing: what we hold may be incomplete.
+            let mut stale = false;
+            while let Some(Batch { paths, rescan }) = batches.next() {
+                let paths: Vec<PathBuf> = paths.iter().map(|p| rebase(p, &real_root, &root)).collect();
+                if debug {
+                    eprintln!("watch batch: rescan {rescan}, {paths:?}");
+                }
+                // Looked at before, so a folder that is gone doesn't empty the graph, and
+                // after, so one that went away half way doesn't leave a partial one.
+                let listed = || std::fs::read_dir(&root).map(drop);
+                let result = listed().and_then(|()| {
+                    let changed = if rescan || stale { vault.rescan() } else { vault.refresh_paths(&paths) };
+                    listed().map(|()| changed)
+                });
+                stale = result.is_err();
+                match result {
+                    Ok(true) => on_event(VaultEvent::Graph(Box::new(vault.graph()))),
+                    Ok(false) => {}
+                    Err(e) => on_event(VaultEvent::Gone(e)),
                 }
             }
-            let changed = if rescan { vault.rescan() } else { vault.refresh_paths(&paths) };
-            if changed {
-                on_graph(vault.graph());
-            }
-        }
-    });
-    Ok(VaultWatcher { _debouncer: debouncer, _worker: worker })
+        };
+        thread::Builder::new().name("folder-watch".into()).spawn(work).map_err(notify::Error::io)?;
+        Ok(VaultWatcher { _watcher: watcher, handle })
+    }
 }
 
 fn rebase(path: &Path, real_root: &Path, root: &Path) -> PathBuf {

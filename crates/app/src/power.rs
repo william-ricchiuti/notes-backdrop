@@ -1,6 +1,6 @@
 //! Power: whether the Mac runs on battery or in Low Power Mode, and what that means
 //! for motion. On battery the wallpaper holds still unless the motion setting is
-//! Showcase; in Low Power Mode it always holds still.
+//! Showcase; in Low Power Mode, or while the Mac is running hot, it always holds still.
 
 use std::ffi::c_void;
 
@@ -10,16 +10,18 @@ use vw_core::config::MotionMode;
 pub struct PowerState {
     pub low_power: bool,
     pub on_battery: bool,
+    /// macOS reports serious heat (it is slowing itself down).
+    pub hot: bool,
 }
 
 impl PowerState {
     pub fn read() -> Self {
-        PowerState { low_power: crate::desktop::low_power_mode(), on_battery: on_battery() }
+        PowerState { low_power: crate::desktop::low_power_mode(), on_battery: on_battery(), hot: crate::desktop::running_hot() }
     }
 
     /// Whether anything may move (glow breathing, edit bursts) under `mode`.
     pub fn motion_allowed(self, mode: MotionMode) -> bool {
-        !self.low_power && (!self.on_battery || mode == MotionMode::Showcase)
+        !self.low_power && !self.hot && (!self.on_battery || mode == MotionMode::Showcase)
     }
 }
 
@@ -111,7 +113,7 @@ mod tests {
 
     #[test]
     fn battery_stops_motion_unless_showcase() {
-        let battery = PowerState { low_power: false, on_battery: true };
+        let battery = PowerState { on_battery: true, ..PowerState::default() };
         assert!(!battery.motion_allowed(MotionMode::Light));
         assert!(!battery.motion_allowed(MotionMode::Balanced));
         assert!(!battery.motion_allowed(MotionMode::Still));
@@ -119,11 +121,12 @@ mod tests {
     }
 
     #[test]
-    fn low_power_always_stops_motion() {
+    fn low_power_and_heat_always_stop_motion() {
         for on_battery in [false, true] {
-            let s = PowerState { low_power: true, on_battery };
-            assert!(!s.motion_allowed(MotionMode::Showcase));
-            assert!(!s.motion_allowed(MotionMode::Balanced));
+            for s in [PowerState { low_power: true, on_battery, hot: false }, PowerState { low_power: false, on_battery, hot: true }] {
+                assert!(!s.motion_allowed(MotionMode::Showcase));
+                assert!(!s.motion_allowed(MotionMode::Balanced));
+            }
         }
     }
 

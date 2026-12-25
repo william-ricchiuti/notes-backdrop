@@ -55,9 +55,14 @@ impl Presence {
         Some((s.active.as_deref()?, &s.links))
     }
 
-    /// True while a fresh state from the plugin is in hand (Obsidian is open).
+    /// True while the plugin reports what you do (Obsidian is open and sharing is on).
     pub fn live(&self, now_ms: f64) -> bool {
-        self.state.as_ref().is_some_and(|s| s.is_fresh(now_ms))
+        self.state.as_ref().is_some_and(|s| s.reports(now_ms))
+    }
+
+    /// Whether the picture may carry a highlight, fresh or not.
+    fn highlighting(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| s.active.is_some())
     }
 
     /// The open note, while the state is fresh.
@@ -66,6 +71,8 @@ impl Presence {
     }
 
     pub fn update(&mut self, state: Option<PresenceState>, now_ms: f64) -> Change {
+        // Gone stale but not expired yet: its highlight is still on the picture.
+        let gone_stale = self.highlighting() && self.effective(now_ms).is_none();
         let before = self.effective(now_ms).map(|(a, l)| (a.to_string(), l.to_vec()));
         let save = state.as_ref().filter(|s| s.is_fresh(now_ms)).and_then(|s| s.save()).map(|(p, t)| (p.to_string(), t));
         // A state that is already stale is the same as none (and needs no expiry).
@@ -79,7 +86,7 @@ impl Presence {
             }
             _ => None,
         };
-        Change { highlight: before != after, saved }
+        Change { highlight: gone_stale || before != after, saved }
     }
 
     /// Drops a state that went stale; true when that removed a highlight.
@@ -95,8 +102,7 @@ impl Presence {
     /// When the current state goes stale, so the main loop can wake once for it.
     pub fn wake_at(&self, now_ms: f64) -> Option<Instant> {
         let s = self.state.as_ref()?;
-        let left = (s.fresh_until_ms() - now_ms).max(0.0);
-        Some(Instant::now() + Duration::from_secs_f64(left / 1000.0 + 0.05))
+        Some(Instant::now() + s.fresh_for(now_ms) + Duration::from_millis(50))
     }
 
     /// Applies the highlight to a freshly derived look, if a note is open.
@@ -123,15 +129,31 @@ impl crate::App {
         let now = presence::now_ms();
         let change = self.presence.update(state, now);
         if change.highlight {
-            eprintln!("[{:.0} ms] obsidian: open note {}", self.ms(), self.presence.active(now).unwrap_or("(none)"));
+            let open = self.presence.active(now).map_or("(none)", |path| self.log_name(path));
+            eprintln!("[{:.0} ms] obsidian: open note {open}", self.ms());
             self.refresh_highlight();
         }
         if let Some(path) = change.saved {
             let id = self.shown.as_ref().and_then(|sh| node_for_path(&sh.graph, &path).map(|i| sh.graph.nodes[i].id.clone()));
-            eprintln!("[{:.0} ms] obsidian: saved {path}", self.ms());
+            eprintln!("[{:.0} ms] obsidian: saved {}", self.ms(), self.log_name(&path));
             if let Some(id) = id {
                 self.burst_notes(vec![id]);
             }
+        }
+    }
+
+    /// The note's path for the log, unless the wallpaper leaves the note out: the plugin
+    /// doesn't know which folders are ignored, and logs get pasted into bug reports. While
+    /// a folder is being hidden its notes may still be in the picture: no names then.
+    fn log_name<'a>(&self, path: &'a str) -> &'a str {
+        let shown = self.hide_after.is_none() && self.shown.as_ref().is_some_and(|sh| node_for_path(&sh.graph, path).is_some());
+        if shown { path } else { "(not on the wallpaper)" }
+    }
+
+    /// Forgets the plugin's state (the folder closed), taking its highlight off the picture.
+    pub(crate) fn reset_presence(&mut self) {
+        if std::mem::take(&mut self.presence).highlighting() {
+            self.refresh_highlight();
         }
     }
 
@@ -150,7 +172,7 @@ impl crate::App {
     fn refresh_highlight(&mut self) {
         self.apply_style();
         if let Some(s) = self.shown.take() {
-            let look = self.look_for(&s.graph, &s.layout);
+            let look = self.look_for(s.generation, &s.graph, &s.layout);
             self.shown = Some(crate::Shown { look, ..s });
         }
         self.invalidate_scene();
@@ -346,6 +368,10 @@ mod tests {
         assert!(p.expire(later));
         assert!(!p.expire(later));
         assert!(p.wake_at(later).is_none());
+        // Stale, and the plugin reports before that was noticed: the highlight still goes.
+        p.update(state(r#"{"version":1,"active":"B.md","updated":1762400000000}"#), T);
+        let ch = p.update(state(r#"{"version":1,"active":null,"updated":1762400400000}"#), T + 400_000.0);
+        assert_eq!(ch, Change { highlight: true, saved: None });
     }
 
     #[test]

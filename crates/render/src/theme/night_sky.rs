@@ -89,7 +89,7 @@ pub(super) fn build(
             data.nodes.push(NodeInstance { center: screen[i], radius: 0.6, color: [r, g, b, 0.25] });
             continue;
         }
-        let core = 0.7 + p.sqrt() * 2.6;
+        let core = super::small_vault_dot(0.7 + p.sqrt() * 2.6, n);
         data.nodes.push(NodeInstance { center: screen[i], radius: core, color: [r, g, b, 0.75 + p * 0.25] });
         data.glow.push(NodeInstance { center: screen[i], radius: core * 4.0 + 3.0, color: [r, g, b, 0.10 + p * 0.35] });
         if p > 0.22 {
@@ -99,7 +99,7 @@ pub(super) fn build(
 
     if style.labels && look.label_count > 0 {
         let no_dof = |_: [f32; 2]| 0.0;
-        data.text = place_labels(look, &screen, n, size, style, false, &no_dof);
+        data.text = place_labels(look, &screen, n, size, style, 1.0, false, &no_dof);
         for t in &mut data.text {
             t.color = [0.86, 0.89, 1.0, 0.72];
             t.size *= 0.92;

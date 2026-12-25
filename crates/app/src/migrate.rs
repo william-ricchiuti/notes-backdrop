@@ -34,8 +34,11 @@ pub const OLD_APP_DIR: &str = "Constellate";
 pub const OLDER_APP_DIR: &str = "Vault Wallpaper";
 /// The old app's name, for the messages.
 const OLD_NAME: &str = "Constellate";
-/// Written into the new folder once the copy has been tried, so it runs only once.
+/// Written into the new folder once everything is copied, so it runs only once.
 pub const MARKER: &str = ".migrated-from-constellate";
+/// In the new folder while a copy isn't complete: the next launch copies what is missing,
+/// although there is a `config.json` by then.
+pub const UNFINISHED: &str = ".migrating-from-constellate";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -47,10 +50,13 @@ pub enum Outcome {
     NewConfigExists,
     /// These files were copied (paths relative to the folder).
     Copied(Vec<PathBuf>),
+    /// Some couldn't be: `first` is the first launch that tried. Tried again next launch.
+    Incomplete { copied: Vec<PathBuf>, failed: Vec<(PathBuf, String)>, first: bool },
 }
 
 /// Copies everything in `old` that `new` doesn't have yet into `new`, once. Never removes or
-/// changes anything in `old`, and never overwrites a file in `new`. Symlinks are skipped.
+/// changes anything in `old`, and never overwrites a file in `new`. A linked file (settings
+/// kept with other dotfiles) is copied as a file; links to folders are skipped.
 pub fn copy_support(old: &Path, new: &Path) -> io::Result<Outcome> {
     if new.join(MARKER).exists() {
         return Ok(Outcome::AlreadyDone);
@@ -59,11 +65,18 @@ pub fn copy_support(old: &Path, new: &Path) -> io::Result<Outcome> {
         return Ok(Outcome::NoOldData);
     }
     fs::create_dir_all(new)?;
-    let outcome = if new.join("config.json").exists() {
+    let unfinished = new.join(UNFINISHED);
+    let first = !unfinished.exists();
+    let outcome = if first && new.join("config.json").exists() {
         Outcome::NewConfigExists
     } else {
-        let mut copied = Vec::new();
-        copy_tree(old, new, Path::new(""), &mut copied)?;
+        // Written before the copy, so a crash or a full disk half way is noticed too.
+        fs::write(&unfinished, "")?;
+        let (mut copied, mut failed) = (Vec::new(), Vec::new());
+        copy_tree(old, new, Path::new(""), &mut copied, &mut failed);
+        if !failed.is_empty() {
+            return Ok(Outcome::Incomplete { copied, failed, first });
+        }
         Outcome::Copied(copied)
     };
     let note = match &outcome {
@@ -71,28 +84,41 @@ pub fn copy_support(old: &Path, new: &Path) -> io::Result<Outcome> {
         _ => format!("not copied from {}: this folder already had a config.json\n", old.display()),
     };
     fs::write(new.join(MARKER), note)?;
+    let _ = fs::remove_file(unfinished);
     Ok(outcome)
 }
 
-fn copy_tree(old_root: &Path, new_root: &Path, rel: &Path, copied: &mut Vec<PathBuf>) -> io::Result<()> {
-    let mut entries: Vec<_> = fs::read_dir(old_root.join(rel))?.collect::<Result<_, _>>()?;
+/// One file that can't be copied doesn't stop the others.
+fn copy_tree(old_root: &Path, new_root: &Path, rel: &Path, copied: &mut Vec<PathBuf>, failed: &mut Vec<(PathBuf, String)>) {
+    let entries = fs::read_dir(old_root.join(rel)).and_then(|d| d.collect::<Result<Vec<_>, _>>());
+    let mut entries = match entries {
+        Ok(e) => e,
+        Err(e) => return failed.push((rel.to_path_buf(), e.to_string())),
+    };
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
         let rel = rel.join(entry.file_name());
-        let kind = entry.file_type()?;
         let target = new_root.join(&rel);
-        if kind.is_dir() {
-            fs::create_dir_all(&target)?;
-            copy_tree(old_root, new_root, &rel, copied)?;
-        } else if kind.is_file() && !target.exists() {
-            // Copy to a temporary name first, so a half-written file is never taken as real.
-            let tmp = target.with_extension("migrating.tmp");
-            fs::copy(entry.path(), &tmp)?;
-            fs::rename(&tmp, &target)?;
-            copied.push(rel);
+        let done = entry.file_type().and_then(|kind| {
+            if kind.is_dir() {
+                fs::create_dir_all(&target)?;
+                copy_tree(old_root, new_root, &rel, copied, failed);
+            } else if (kind.is_file() || kind.is_symlink() && entry.path().is_file()) && !target.exists() {
+                // Copy to a temporary name first, so a half-written file is never taken as real.
+                let tmp = target.with_extension("migrating.tmp");
+                let moved = fs::copy(entry.path(), &tmp).and_then(|_| fs::rename(&tmp, &target));
+                if moved.is_err() {
+                    let _ = fs::remove_file(&tmp);
+                }
+                moved?;
+                copied.push(rel.clone());
+            }
+            Ok(())
+        });
+        if let Err(e) = done {
+            failed.push((rel, e.to_string()));
         }
     }
-    Ok(())
 }
 
 /// Copies the old preferences domain into this app's, if this app's is still empty.
@@ -116,9 +142,12 @@ fn copy_preferences() -> bool {
     }
 }
 
-/// Whether the old app is running right now.
-fn old_app_running() -> bool {
-    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(OLD_BUNDLE_ID)).count() > 0
+/// The app with the old bundle id that is running right now, if any: its name as macOS shows
+/// it, and its file name. Constellate, or the App Store's Notes Backdrop, which kept the id.
+fn old_app_running() -> Option<(Option<String>, Option<String>)> {
+    let app = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(OLD_BUNDLE_ID)).firstObject()?;
+    let file = app.bundleURL().and_then(|u| u.lastPathComponent()).map(|n| n.to_string());
+    Some((app.localizedName().map(|n| n.to_string()), file))
 }
 
 /// Runs the one-time migration for the default config location `new_dir`, then warns if the
@@ -142,11 +171,11 @@ pub fn run(new_dir: &Path) {
     let Some(new_parent) = new_dir.parent() else { return };
     let old_dir = old_dir_in(new_parent);
     let same_app = same_app_as_old();
-    let first = !new_dir.join(MARKER).exists();
+    let first = !new_dir.join(MARKER).exists() && !new_dir.join(UNFINISHED).exists();
     let outcome = copy_support(&old_dir, new_dir);
     let prefs = !same_app
         && first
-        && matches!(outcome, Ok(Outcome::Copied(_)) | Ok(Outcome::NewConfigExists))
+        && matches!(outcome, Ok(Outcome::Copied(_) | Outcome::NewConfigExists | Outcome::Incomplete { .. }))
         && copy_preferences();
     match &outcome {
         Ok(Outcome::Copied(files)) if same_app => {
@@ -167,17 +196,26 @@ pub fn run(new_dir: &Path) {
                 ),
             );
         }
+        Ok(Outcome::Incomplete { copied, failed, first }) => {
+            eprintln!("migrate: copied {} file(s) from {}, not {failed:?}", copied.len(), old_dir.display());
+            if *first {
+                let names: Vec<String> = failed.iter().map(|(p, e)| format!("{} ({e})", p.display())).collect();
+                crate::desktop::notice(
+                    &format!("Some {OLD_NAME} settings weren't copied"),
+                    &format!(
+                        "Not copied: {}. They are still in {}, and Notes Backdrop tries again each time it starts.",
+                        names.join(", "),
+                        old_dir.display()
+                    ),
+                );
+            }
+        }
         Ok(_) => {}
         Err(e) => eprintln!("migrate: could not copy {}: {e}", old_dir.display()),
     }
-    if !same_app && old_app_running() {
-        crate::desktop::notice(
-            &format!("{OLD_NAME} is still running"),
-            &format!(
-                "Notes Backdrop replaces {OLD_NAME}. Quit {OLD_NAME} from its menu-bar icon, then move \
-                 {OLD_NAME}.app from Applications to the Bin, so the two don't both draw the wallpaper."
-            ),
-        );
+    if !same_app && let Some((name, file)) = old_app_running() {
+        let (title, text) = vw_core::rules::other_app_notice(name.as_deref(), file.as_deref());
+        crate::desktop::notice(&title, &text);
     }
 }
 
@@ -214,6 +252,47 @@ mod tests {
         write(&old.join("config.json"), r#"{"vaultPath":"/other"}"#);
         assert_eq!(copy_support(&old, &new).unwrap(), Outcome::AlreadyDone);
         assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), r#"{"vaultPath":"/v"}"#);
+    }
+
+    #[test]
+    fn a_file_that_fails_is_copied_on_a_later_launch() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join(OLD_APP_DIR), t.path().join("Notes Backdrop"));
+        write(&old.join("config.json"), "{}");
+        write(&old.join("custom-presets.json"), "[]");
+        write(&old.join("sub/x.bin"), "x");
+        // In the way of the presets' temporary copy: that one file can't be written.
+        fs::create_dir_all(new.join("custom-presets.migrating.tmp")).unwrap();
+        match copy_support(&old, &new).unwrap() {
+            Outcome::Incomplete { copied, failed, first: true } => {
+                assert_eq!(copied, [PathBuf::from("config.json"), PathBuf::from("sub/x.bin")]);
+                assert_eq!(failed[0].0, PathBuf::from("custom-presets.json"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(!new.join(MARKER).exists());
+        assert!(matches!(copy_support(&old, &new).unwrap(), Outcome::Incomplete { first: false, .. }));
+
+        fs::remove_dir(new.join("custom-presets.migrating.tmp")).unwrap();
+        write(&new.join("config.json"), "changed since");
+        assert_eq!(copy_support(&old, &new).unwrap(), Outcome::Copied(vec!["custom-presets.json".into()]));
+        assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), "changed since");
+        assert!(new.join(MARKER).exists() && !new.join(UNFINISHED).exists());
+    }
+
+    #[test]
+    fn copies_a_linked_config() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join(OLD_APP_DIR), t.path().join("Notes Backdrop"));
+        write(&t.path().join("dotfiles/config.json"), r#"{"vaultPath":"/v"}"#);
+        fs::create_dir_all(&old).unwrap();
+        let link = |to: &str, at: &str| std::os::unix::fs::symlink(t.path().join(to), old.join(at)).unwrap();
+        link("dotfiles/config.json", "config.json");
+        link("dotfiles", "folder");
+        link("nowhere", "dangling");
+        assert_eq!(copy_support(&old, &new).unwrap(), Outcome::Copied(vec!["config.json".into()]));
+        assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), r#"{"vaultPath":"/v"}"#);
+        assert!(!new.join("config.json").is_symlink());
     }
 
     #[test]

@@ -47,6 +47,19 @@ fn hash(p: vec2<f32>) -> f32 {
   return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453);
 }
 
+// As in shader.wgsl: hides the 8-bit steps of the glow and vignette. Static, so it
+// never forces redraws.
+fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
+  let n = hash(px + vec2<f32>(3.7, 11.1)) - hash(px + vec2<f32>(29.3, 7.9));
+  return c + n / 255.0 * min(c * 255.0, vec3<f32>(1.0));
+}
+
+// Darkening toward the corners: 1 in the middle.
+fn vignette(uv: vec2<f32>) -> f32 {
+  let d = length((uv - 0.5) * vec2<f32>(comp.size.x / comp.size.y, 1.0));
+  return 1.0 - comp.vignette * smoothstep(0.35, 0.95, d);
+}
+
 @fragment fn composite_fs(in: BgOut) -> @location(0) vec4<f32> {
   var c = textureSample(scene_tex, smp, in.uv).rgb;
   if (comp.glow > 0.0) {
@@ -63,20 +76,24 @@ fn hash(p: vec2<f32>) -> f32 {
     // Screen-style add: bright where glow is, never past white.
     c = 1.0 - (1.0 - c) * (1.0 - clamp(g * comp.glow, vec3<f32>(0.0), vec3<f32>(1.0)));
   }
-  if (comp.vignette > 0.0) {
-    let d = length((in.uv - 0.5) * vec2<f32>(comp.size.x / comp.size.y, 1.0));
-    c *= 1.0 - comp.vignette * smoothstep(0.35, 0.95, d);
-  }
+  c *= vignette(in.uv);
   if (comp.grain > 0.0) {
     // Static grain: the same pattern every frame, so it never forces redraws.
     c += (hash(floor(in.uv * comp.size)) - 0.5) * comp.grain * 0.06;
   }
+  if (comp.glow > 0.0 || comp.vignette > 0.0) {
+    c = dither(c, floor(in.pos.xy));
+  }
   return vec4<f32>(c, 1.0);
 }
 
-// Glow alone, premultiplied, for a separate overlay layer that Core Animation fades
-// up and down (breathing without the app drawing a single frame). "Over" with
-// alpha = brightest channel approximates the screen blend of `composite_fs`.
+// Glow alone, for a separate overlay layer that Core Animation fades up and down
+// (breathing without the app drawing a single frame). The layer is blended as
+// `c + scene * (1 - a)`. The screen blend of `composite_fs` is `scene + g * (1 - scene)`,
+// so for any a, c = g * (1 - scene) + scene * a gives the same picture, at every step of
+// the breath. With a = the brightest channel of g, c never exceeds a: valid
+// premultiplied colour, which is all Core Animation promises to handle. (Glow over
+// white text needs the scene in it, or the glow would tint the text.)
 @fragment fn glow_overlay_fs(in: BgOut) -> @location(0) vec4<f32> {
   var g: vec3<f32>;
   if (comp.chroma > 0.0) {
@@ -89,5 +106,14 @@ fn hash(p: vec2<f32>) -> f32 {
     g = textureSample(glow_tex, smp, in.uv).rgb;
   }
   let c = clamp(g * comp.glow, vec3<f32>(0.0), vec3<f32>(1.0));
-  return vec4<f32>(c, max(c.r, max(c.g, c.b)));
+  // What is under this pixel of the smaller layer: the average of its 4 x 4 pixels.
+  let e = 1.0 / comp.size;
+  let under = 0.25 * (textureSample(scene_tex, smp, in.uv + e).rgb + textureSample(scene_tex, smp, in.uv - e).rgb
+    + textureSample(scene_tex, smp, in.uv + vec2<f32>(e.x, -e.y)).rgb + textureSample(scene_tex, smp, in.uv + vec2<f32>(-e.x, e.y)).rgb);
+  let a = max(c.r, max(c.g, c.b));
+  // The scene under it has its vignette already; this is the glow's share.
+  let lit = vignette(in.uv) * (c * (1.0 - under) + under * a);
+  // The same noise for all four, so none passes alpha.
+  let d = dither(vec3<f32>(a), floor(in.pos.xy)).r;
+  return vec4<f32>(min(dither(lit, floor(in.pos.xy)), vec3<f32>(d)), d);
 }

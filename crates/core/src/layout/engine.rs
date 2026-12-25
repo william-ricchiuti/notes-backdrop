@@ -2,14 +2,14 @@
 //! publishes positions. It runs at utility priority (efficiency cores on Apple
 //! Silicon), works as fast as it can while the layout moves, and sleeps otherwise.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use super::{LayoutGraph, LayoutOptions, PositionCache, Simulation, place};
+use super::{HUB_LINKS, LayoutGraph, LayoutKind, LayoutOptions, PositionCache, Simulation, place, usable};
 use crate::vault::Graph;
 
 /// Positions published by the engine.
@@ -32,7 +32,7 @@ enum Cmd {
 
 pub struct LayoutEngine {
     tx: Sender<Cmd>,
-    _thread: thread::JoinHandle<()>,
+    thread: thread::JoinHandle<()>,
 }
 
 /// Alpha for a run: a full layout for a new graph, a gentle relax when most notes
@@ -41,6 +41,7 @@ const COLD_ALPHA: f64 = 1.0;
 const WARM_ALPHA: f64 = 0.25;
 const OPTIONS_ALPHA: f64 = 0.8;
 const MAX_TICKS: u64 = 600;
+const DAY_MS: f64 = 86_400_000.0;
 
 impl LayoutEngine {
     /// Starts the layout thread. `publish_every` limits how often moving frames are
@@ -57,27 +58,40 @@ impl LayoutEngine {
             lower_priority();
             Worker::new(opts, cache, publish_every, Box::new(on_frame)).run(rx);
         })?;
-        Ok(LayoutEngine { tx, _thread: thread })
+        Ok(LayoutEngine { tx, thread })
     }
 
-    pub fn set_graph(&self, graph: Graph) {
-        let _ = self.tx.send(Cmd::Graph(Box::new(graph)));
+    /// Lays out `graph`. False when the layout thread has died (a panic): nothing will
+    /// come back, now or later, so start a new engine.
+    pub fn set_graph(&self, graph: Graph) -> bool {
+        self.tx.send(Cmd::Graph(Box::new(graph))).is_ok()
     }
 
     pub fn set_options(&self, opts: LayoutOptions) {
         let _ = self.tx.send(Cmd::Options(opts));
     }
+
+    /// Ends the layout thread and waits for it, so that it saves nothing after this. Takes
+    /// as long as the batch of ticks it is in.
+    pub fn stop(self) {
+        drop(self.tx);
+        // An error is a panic there: it has ended just the same.
+        let _ = self.thread.join();
+    }
 }
 
 struct Worker {
     opts: LayoutOptions,
+    /// The options' "now", and when they arrived: together they tell the time later.
+    clock: (f64, SystemTime),
     cache_path: Option<PathBuf>,
+    /// Read at the start, while the folder is still being scanned; given up once used.
     cache: Option<PositionCache>,
     publish_every: Duration,
     on_frame: Box<dyn Fn(LayoutFrame) + Send>,
     graph: LayoutGraph,
-    /// Fingerprints of `graph`, by id.
-    fingerprints: HashMap<String, u64>,
+    /// Fingerprints of `graph`, in its order.
+    fingerprints: Vec<u64>,
     ids: Arc<[String]>,
     sim: Option<Simulation>,
     generation: u64,
@@ -88,14 +102,20 @@ struct Worker {
 impl Worker {
     fn new(opts: LayoutOptions, cache_path: Option<PathBuf>, publish_every: Duration, on_frame: Box<dyn Fn(LayoutFrame) + Send>) -> Self {
         let cache = cache_path.as_deref().and_then(PositionCache::load);
+        if cache.is_some() && let Some(path) = &cache_path {
+            // Versions up to 1.0.0-beta.2 made it readable by every user of the Mac.
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
         Worker {
+            clock: (opts.now_ms, SystemTime::now()),
             opts,
             cache_path,
             cache,
             publish_every,
             on_frame,
             graph: LayoutGraph::default(),
-            fingerprints: HashMap::new(),
+            fingerprints: Vec::new(),
             ids: Arc::from(Vec::new()),
             sim: None,
             generation: 0,
@@ -117,7 +137,10 @@ impl Worker {
             } else {
                 match rx.recv_timeout(Duration::from_secs(3600)) {
                     Ok(c) => Some(c),
-                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.new_day();
+                        continue;
+                    }
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
             };
@@ -132,69 +155,139 @@ impl Worker {
     /// Current positions and velocities by id, from the running simulation.
     fn current(&self) -> HashMap<String, [f64; 4]> {
         let Some(sim) = &self.sim else { return HashMap::new() };
-        self.graph.id.iter().enumerate().map(|(i, id)| (id.clone(), [sim.x[i], sim.y[i], sim.vx[i], sim.vy[i]])).collect()
+        self.graph
+            .id
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.clone(), [sim.x[i], sim.y[i], sim.vx[i], sim.vy[i]]))
+            .filter(|(_, p)| usable(p))
+            .collect()
+    }
+
+    /// Start of the current day (UTC). The timeline measures ages from here, so notes
+    /// drift left once a day, not a little on every save.
+    fn today(&self) -> f64 {
+        let passed = self.clock.1.elapsed().map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+        ((self.clock.0 + passed) / DAY_MS).floor() * DAY_MS
+    }
+
+    /// Checked now and then while idle: a new day shifts every note on the timeline.
+    fn new_day(&mut self) {
+        if self.opts.kind == LayoutKind::Timeline && !self.graph.is_empty() && self.today() != self.opts.now_ms {
+            // The same graph, so the generation stays.
+            self.show(self.graph.clone());
+        }
     }
 
     fn load_graph(&mut self, g: &Graph) {
-        let graph = LayoutGraph::from_graph(g);
-        let fingerprints = graph.fingerprints();
+        self.generation += 1;
+        self.show(LayoutGraph::from_graph(g));
+    }
+
+    /// Makes `graph` the current one and starts the run it needs, if any.
+    fn show(&mut self, graph: LayoutGraph) {
+        self.opts.now_ms = self.today();
+        let fingerprints = graph.fingerprints(&self.opts);
         let mut previous = self.current();
-        let mut previous_prints = &self.fingerprints;
-        if previous.is_empty()
-            && let Some(c) = self.cache.as_ref().filter(|c| self.cache_matches(c))
-        {
-            previous = c
-                .positions
-                .iter()
-                .map(|(id, &[x, y])| (id.clone(), [f64::from(x), f64::from(y), 0.0, 0.0]))
-                .collect();
-            previous_prints = &c.fingerprints;
-        }
+        let present: HashSet<&str> = graph.id.iter().map(String::as_str).collect();
+        self.forget_gone(&present);
+        let cache = if previous.is_empty() {
+            let on_disk = || self.cache_path.as_deref().and_then(PositionCache::load);
+            self.cache.take().or_else(on_disk).filter(|c| self.cache_matches(c))
+        } else {
+            None
+        };
+        self.cache = None;
+        let previous_prints: HashMap<&str, u64> = match &cache {
+            Some(c) => {
+                previous = c
+                    .positions
+                    .iter()
+                    .map(|(id, &[x, y])| (id.clone(), [f64::from(x), f64::from(y), 0.0, 0.0]))
+                    .filter(|(_, p)| usable(p))
+                    .collect();
+                c.fingerprints.iter().map(|(id, &fp)| (id.as_str(), fp)).collect()
+            }
+            None => self.graph.id.iter().map(String::as_str).zip(self.fingerprints.iter().copied()).collect(),
+        };
         // Notes whose links, tag or existence changed since the positions we have.
         let changed: Vec<bool> = graph
             .id
             .iter()
             .zip(&fingerprints)
-            .map(|(id, fp)| !previous.contains_key(id) || previous_prints.get(id) != Some(fp))
+            .map(|(id, fp)| !previous.contains_key(id) || previous_prints.get(id.as_str()) != Some(fp))
             .collect();
         let n_changed = changed.iter().filter(|c| **c).count();
-        let present: std::collections::HashSet<&str> = graph.id.iter().map(String::as_str).collect();
-        let removed = previous.keys().any(|id| !present.contains(id.as_str()));
+        let same = n_changed == 0 && previous.keys().all(|id| present.contains(id.as_str()));
 
-        let placement = place(&graph, &previous, &self.opts);
-        self.generation += 1;
-        self.ids = Arc::from(graph.id.clone());
-        let sim = |alpha| Simulation::new(&graph, &self.opts, placement.x.clone(), placement.y.clone(), placement.vx.clone(), placement.vy.clone(), alpha);
-        let (sim, running) = if placement.kept == 0 {
-            (sim(COLD_ALPHA), true)
-        } else if n_changed == 0 && !removed {
-            // Same graph as the positions we hold: show them, no work.
-            (sim(0.0), false)
-        } else {
-            // Let the changed notes and their direct neighbours settle; pin the rest so
-            // the wallpaper doesn't shift on every save. A big change relaxes everything.
-            let mut mobile = changed.clone();
-            for (i, ns) in graph.neighbours().iter().enumerate() {
-                if changed[i] {
-                    for &j in ns {
-                        mobile[j as usize] = true;
+        if !(same && cache.is_none() && self.sim.is_some() && graph.id == self.graph.id && graph.links == self.graph.links) {
+            // A run this interrupts isn't a finished layout: carry on from where it got
+            // to, with at least the notes it was moving.
+            let unfinished = self.sim.as_ref().filter(|_| self.running && cache.is_none());
+            let left = unfinished.map_or(0.0, Simulation::alpha);
+            let was_mobile: Option<HashSet<&str>> = unfinished
+                .and_then(Simulation::mobile)
+                .map(|m| self.graph.id.iter().zip(m).filter(|(_, m)| **m).map(|(id, _)| id.as_str()).collect());
+            let all_were_mobile = unfinished.is_some() && was_mobile.is_none();
+
+            let p = place(&graph, &previous, &self.opts);
+            let mut mobile = None;
+            let (alpha, running) = if p.kept == 0 {
+                (COLD_ALPHA, true)
+            } else if same && unfinished.is_none() {
+                // Same graph as the positions we hold: show them, no work.
+                (0.0, false)
+            } else {
+                // Let the changed notes and their direct neighbours settle; pin the rest so
+                // the wallpaper doesn't shift on every save. A big change relaxes everything.
+                let mut moves = changed.clone();
+                for (i, ns) in graph.neighbours().iter().enumerate() {
+                    if changed[i] && ns.len() <= HUB_LINKS {
+                        for &j in ns {
+                            moves[j as usize] = true;
+                        }
                     }
                 }
+                if let Some(was) = &was_mobile {
+                    for (m, id) in moves.iter_mut().zip(&graph.id) {
+                        *m |= was.contains(id.as_str());
+                    }
+                }
+                let n_mobile = moves.iter().filter(|m| **m).count();
+                let warm = if same { left } else { left.max(WARM_ALPHA) };
+                if !all_were_mobile && n_mobile * 5 <= graph.len() {
+                    mobile = Some(moves);
+                    (warm, true)
+                } else if p.kept * 5 < graph.len() * 4 {
+                    (COLD_ALPHA, true)
+                } else {
+                    (warm, true)
+                }
+            };
+            let mut sim = Simulation::new(&graph, &self.opts, p.x, p.y, p.vx, p.vy, alpha);
+            if let Some(m) = mobile {
+                sim.set_mobile(m);
             }
-            let n_mobile = mobile.iter().filter(|m| **m).count();
-            let mut s = sim(WARM_ALPHA);
-            if n_mobile * 5 <= graph.len() {
-                s.set_mobile(mobile);
-            } else if placement.kept * 5 < graph.len() * 4 {
-                s = sim(COLD_ALPHA);
-            }
-            (s, true)
-        };
-        self.sim = Some(sim);
+            self.ids = Arc::from(graph.id.clone());
+            self.sim = Some(sim);
+            self.running = running;
+        }
         self.graph = graph;
-        self.fingerprints = self.graph.id.iter().cloned().zip(fingerprints).collect();
-        self.running = running;
-        self.publish(!running);
+        self.fingerprints = fingerprints;
+        self.publish(!self.running);
+    }
+
+    /// Takes notes that are gone (or were just hidden) out of the saved positions.
+    fn forget_gone(&self, present: &HashSet<&str>) {
+        let Some(path) = &self.cache_path else { return };
+        let gone = match &self.cache {
+            // The first graph: the file is what an earlier run left.
+            Some(c) => c.positions.keys().chain(c.fingerprints.keys()).any(|id| !present.contains(id.as_str())),
+            None => self.generation <= 1 || self.graph.id.iter().any(|id| !present.contains(id.as_str())),
+        };
+        if gone && let Err(e) = PositionCache::keep_only(path, present) {
+            eprintln!("layout cache: could not update {} ({e})", path.display());
+        }
     }
 
     fn cache_matches(&self, c: &PositionCache) -> bool {
@@ -203,13 +296,18 @@ impl Worker {
 
     fn set_options(&mut self, opts: LayoutOptions) {
         let layout_changed = opts.kind != self.opts.kind || opts.cluster_by_tag != self.opts.cluster_by_tag;
+        self.clock = (opts.now_ms, SystemTime::now());
         self.opts = opts;
+        self.opts.now_ms = self.today();
         if !layout_changed || self.graph.is_empty() {
             return;
         }
         let previous = self.current();
         let placement = place(&self.graph, &previous, &self.opts);
-        self.sim = Some(Simulation::new(&self.graph, &self.opts, placement.x, placement.y, placement.vx, placement.vy, OPTIONS_ALPHA));
+        let left = self.sim.as_ref().filter(|_| self.running).map_or(0.0, Simulation::alpha);
+        let alpha = OPTIONS_ALPHA.max(left);
+        self.sim = Some(Simulation::new(&self.graph, &self.opts, placement.x, placement.y, placement.vx, placement.vy, alpha));
+        self.fingerprints = self.graph.fingerprints(&self.opts);
         self.running = true;
     }
 
@@ -246,19 +344,18 @@ impl Worker {
         });
     }
 
-    fn save_cache(&mut self) {
+    fn save_cache(&self) {
         let (Some(path), Some(sim)) = (&self.cache_path, &self.sim) else { return };
         let cache = PositionCache {
             version: 0,
             layout: self.opts.kind.name().to_string(),
             cluster_by_tag: self.opts.cluster_by_tag,
             positions: self.graph.id.iter().enumerate().map(|(i, id)| (id.clone(), [sim.x[i] as f32, sim.y[i] as f32])).collect(),
-            fingerprints: self.fingerprints.clone(),
+            fingerprints: self.graph.id.iter().cloned().zip(self.fingerprints.iter().copied()).collect(),
         };
         if let Err(e) = cache.save(path) {
             eprintln!("layout cache: could not save {} ({e})", path.display());
         }
-        self.cache = Some(cache);
     }
 }
 

@@ -36,19 +36,20 @@ use std::time::{Duration, Instant};
 use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
 use vw_core::config::{self, Config, ConfigWatcher};
-use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph};
-use vw_core::vault::{Graph, MAX_FILES, SourceKind, Vault, VaultWatcher, sample_graph, watch};
+use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph, PositionCache};
+use vw_core::rules::{self, Away, Recheck};
+use vw_core::vault::{Graph, MAX_FILES, SourceKind, Vault, VaultEvent, VaultWatcher, arm, sample_graph};
 use displays::Geom;
 use menu::{Action, AppMenu};
 use power::PowerState;
 use system::SysEvent;
 use overlay::{BurstOverlay, GlowOverlay, SCENE_LAYER_FORMAT, SceneLayer, SceneTarget};
 use presence::Presence;
-use settings::{FolderInfo, SettingsWindow};
+use settings::{FolderInfo, PageAction, SettingsWindow};
 use tray_icon::menu::MenuEvent;
 use vw_render::{
     Ambient, EditBurst, FramingOptions, Gpu, Look, LookContext, SceneStyle, Theme, WallpaperRenderer, derive_look, preferred_format,
-    render_rgba, write_png,
+    render_rgba, same_picture, write_png,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
@@ -76,6 +77,8 @@ const VAULT_RETRY: Duration = Duration::from_secs(60);
 enum AppEvent {
     /// A vault edit, from the watcher of vault open number `.0`.
     Graph(u64, Box<Graph>),
+    /// The watcher of vault open number `.0` found the folder gone.
+    VaultGone(u64, VaultProblem),
     /// Vault open number `generation` (scan and watch) finished in the background.
     Opened { generation: u64, path: PathBuf, result: Result<Box<OpenedVault>, VaultProblem> },
     /// A frame from layout engine number `.0` (the engine is replaced when the sample
@@ -84,8 +87,11 @@ enum AppEvent {
     Config(Box<Config>),
     Menu(MenuEvent),
     System(SysEvent),
-    /// The Obsidian plugin's state file changed (`None`: gone or unreadable).
-    Presence(Option<Box<vw_core::presence::PresenceState>>),
+    /// The Obsidian plugin's state file changed (`None`: gone or unreadable), in the vault
+    /// of open number `.0`.
+    Presence(u64, Option<Box<vw_core::presence::PresenceState>>),
+    /// A button on the settings page.
+    Page(PageAction),
     /// First run: time to open the folder picker (the sample graph is on screen, or
     /// the fallback timer fired).
     FirstRunPick,
@@ -118,12 +124,7 @@ enum VaultProblem {
 impl VaultProblem {
     /// Whether the vault folder can be listed (a cheap check before a full scan).
     fn check(path: &std::path::Path) -> Result<(), VaultProblem> {
-        match std::fs::read_dir(path) {
-            Ok(_) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(VaultProblem::NotFound),
-            Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => Err(VaultProblem::Unreadable("not a folder".into())),
-            Err(e) => Err(VaultProblem::Unreadable(e.to_string())),
-        }
+        std::fs::read_dir(path).map(drop).map_err(VaultProblem::from)
     }
 
     /// The menu's status line for this problem.
@@ -132,6 +133,16 @@ impl VaultProblem {
             VaultProblem::NotFound => format!("Folder not found: {}", short_path(path)),
             VaultProblem::Unreadable(_) => format!("Folder can't be read: {}", short_path(path)),
             VaultProblem::NoAccess => format!("Choose Folder… to allow access to {}", short_path(path)),
+        }
+    }
+}
+
+impl From<std::io::Error> for VaultProblem {
+    fn from(e: std::io::Error) -> VaultProblem {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => VaultProblem::NotFound,
+            std::io::ErrorKind::NotADirectory => VaultProblem::Unreadable("not a folder".into()),
+            _ => VaultProblem::Unreadable(e.to_string()),
         }
     }
 }
@@ -177,10 +188,20 @@ fn thousands(n: usize) -> String {
 
 /// The menu status while no folder is chosen.
 const SAMPLE_STATUS: &str = "Sample graph — Choose Folder… to show yours";
+/// The menu status while `config.json` can't be read.
+const BROKEN_CONFIG_STATUS: &str = "config.json has a mistake — use Open Config File to fix it";
 
 /// The menu status for a folder over the file cap.
 fn capped_status() -> String {
     format!("Showing the first {} files", thousands(MAX_FILES))
+}
+
+/// The menu status of a folder that is shown: `None` when all is well.
+fn folder_status(capped: bool, live: bool) -> Option<String> {
+    if !live {
+        return Some("Not updating live: relaunch to see changes".to_string());
+    }
+    capped.then(capped_status)
 }
 
 /// Why a display didn't get its wallpaper window.
@@ -278,19 +299,23 @@ fn open_in_background(
 ) -> Result<Box<OpenedVault>, VaultProblem> {
     VaultProblem::check(path)?;
     let t = Instant::now();
+    // Watched before it is scanned, so nothing saved or synced meanwhile is missed.
+    let armed = arm(path);
     let vault = Vault::scan(path, opts);
     let scan_ms = t.elapsed().as_secs_f64() * 1000.0;
-    if vault.is_empty() {
-        // Gone between the check and the scan.
-        VaultProblem::check(path)?;
-    }
+    // Gone during the scan (a drive pulled out): what was read may be only a part.
+    VaultProblem::check(path)?;
     let notes = vault.len();
     let (kind, reason) = (vault.kind(), vault.reason().to_string());
     let graph = vault.graph();
     let proxy = proxy.clone();
-    let watcher = match watch(vault, move |g| {
-        let _ = proxy.send_event(AppEvent::Graph(generation, Box::new(g)));
-    }) {
+    let on_event = move |e| {
+        let _ = proxy.send_event(match e {
+            VaultEvent::Graph(g) => AppEvent::Graph(generation, g),
+            VaultEvent::Gone(e) => AppEvent::VaultGone(generation, e.into()),
+        });
+    };
+    let watcher = match armed.and_then(|a| a.run(vault, on_event)) {
         Ok(w) => Some(w),
         Err(e) => {
             eprintln!("not watching the vault: {e}");
@@ -300,20 +325,25 @@ fn open_in_background(
     Ok(Box::new(OpenedVault { graph, notes, scan_ms, kind, reason, watcher }))
 }
 
-fn load_config(path: &std::path::Path) -> Config {
+/// The config, and what is wrong with the file if it can't be read. Then the config is a
+/// new install's, and the file must not be taken for one: the user's settings are in it.
+fn load_config(path: &std::path::Path) -> (Config, Option<String>) {
     match config::load(path) {
         Ok(s) => {
             for issue in &s.issues {
                 eprintln!("config: {} ({})", issue.key, issue.message);
             }
-            s.config
+            (s.config, None)
         }
-        Err(e) if e.is_not_found() => Config::default(),
         Err(e) => {
             eprintln!("config: {e}; using defaults");
-            Config::default()
+            (Config::new_install(), Some(e.to_string()))
         }
     }
+}
+
+fn save_failed(e: &std::io::Error) {
+    desktop::notice("Your settings couldn't be saved", &format!("config.json can't be written: {e}. Nothing was changed."));
 }
 
 /// Where a screen's composite goes.
@@ -330,6 +360,9 @@ struct Screen {
     ns_window: Option<Retained<NSWindow>>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
+    /// Drawn pixels per window pixel: 1, or less on a display bigger than the GPU's
+    /// largest texture ([`Gpu::drawable`]).
+    drawn: f32,
     renderer: WallpaperRenderer,
     /// Glow in its own layer, so Core Animation can breathe it without frames.
     overlay: Option<GlowOverlay>,
@@ -346,6 +379,10 @@ struct Screen {
     /// The running bursts must be (re)baked and started on this screen (bursts
     /// started, or the scene moved under them).
     bursts_dirty: bool,
+    /// The last drawing failed (no surface to draw into): try again.
+    draw_failed: bool,
+    /// When to look again at a screen that is owed a drawing it couldn't get yet.
+    recheck: Recheck,
 }
 
 impl Screen {
@@ -360,7 +397,8 @@ impl Screen {
 
     /// Matches the surface and overlays to a new window size (pixels).
     fn resize(&mut self, gpu: &Gpu, size: PhysicalSize<u32>) {
-        let (w, h) = (size.width.max(1), size.height.max(1));
+        let ([w, h], drawn) = gpu.drawable([size.width, size.height]);
+        self.drawn = drawn;
         if (w, h) != (self.config.width, self.config.height) {
             self.config.width = w;
             self.config.height = h;
@@ -381,10 +419,15 @@ impl Screen {
         self.frame_dirty = true;
     }
 
+    /// Drawn pixels per point.
+    fn scale(&self) -> f32 {
+        self.window.scale_factor() as f32 * self.drawn
+    }
+
     /// The screen's rectangle in points, for framing: its place on the desktop and
     /// its drawable size.
     fn rect(&self) -> [f32; 4] {
-        let scale = self.window.scale_factor() as f32;
+        let scale = self.scale();
         [self.geom.x as f32, self.geom.y as f32, self.config.width as f32 / scale, self.config.height as f32 / scale]
     }
 }
@@ -403,6 +446,9 @@ struct App {
     args: Args,
     proxy: EventLoopProxy<AppEvent>,
     cfg: Config,
+    /// `config.json` couldn't be read at launch and hasn't been fixed yet: `cfg` isn't the
+    /// user's, so this isn't a first run.
+    config_broken: bool,
     theme: Theme,
     style: SceneStyle,
     framing: FramingOptions,
@@ -428,6 +474,10 @@ struct App {
     vault_retry: Option<Instant>,
     /// The menu's status line says something about the vault (cleared once it loads).
     vault_status: bool,
+    /// `ignorePaths` just hid something that may still be on screen, in graphs up to this
+    /// layout generation: newer ones are drawn even while paused, and until one arrives a
+    /// folder that can't be read shows nothing instead of its last picture.
+    hide_after: Option<u64>,
     /// First run: the folder picker opens once the sample graph has settled and been
     /// drawn, so the panel sits over a finished picture instead of an empty desktop.
     first_run_pick: bool,
@@ -435,10 +485,10 @@ struct App {
     pick_when_drawn: bool,
     _config_watcher: Option<ConfigWatcher>,
     started: Instant,
-    /// Low Power Mode and the power source, kept current by notifications.
+    /// Low Power Mode, the power source and heat, kept current by notifications.
     power: PowerState,
-    /// The user can't see the screens (asleep, locked, switched out): draw nothing.
-    away: bool,
+    /// Why the user can't see the screens (asleep, locked, switched out), if so: draw nothing.
+    away: Away,
     /// Span mode: one picture across every display (`VW_SPAN=1`).
     span: bool,
     /// The union of every display, in points, while spanning.
@@ -475,12 +525,12 @@ impl App {
     }
 
     fn vault_path(&self) -> Option<PathBuf> {
-        self.args.vault.clone().or_else(|| self.cfg.vault_path.as_ref().map(PathBuf::from))
+        self.args.vault.clone().or_else(|| self.cfg.vault_path.as_deref().map(config::vault_dir))
     }
 
     fn start_background(&mut self) {
         let proxy = self.proxy.clone();
-        match config::watch(&self.args.config, self.cfg.clone(), move |c| {
+        match config::watch(&self.args.config, (!self.config_broken).then(|| self.cfg.clone()), move |c| {
             let _ = proxy.send_event(AppEvent::Config(Box::new(c)));
         }) {
             Ok(w) => self._config_watcher = Some(w),
@@ -518,6 +568,7 @@ impl App {
         self.sent.clear();
         self.sent_base = 0;
         self.pending_edits.clear();
+        self.hide_after = self.hide_after.map(|_| 0);
         if let Some(s) = &mut self.shown {
             s.generation = 0;
         }
@@ -535,7 +586,8 @@ impl App {
         );
         self.use_engine(false);
         self.send_graph(graph);
-        self.set_vault_status(Some(SAMPLE_STATUS.to_string()));
+        let status = if self.config_broken { BROKEN_CONFIG_STATUS } else { SAMPLE_STATUS };
+        self.set_vault_status(Some(status.to_string()));
         self.folder = FolderInfo::default();
         self.send_folder();
     }
@@ -568,7 +620,7 @@ impl App {
     /// with `ask`, the folder picker opens on it so one click grants access again.
     fn open_vault_or_ask(&mut self, ask: bool) {
         self._vault_watcher = None;
-        self.presence = Presence::default();
+        self.reset_presence();
         self.vault_retry = None;
         self.vault_gen += 1;
         let Some(path) = self.vault_path() else {
@@ -579,7 +631,15 @@ impl App {
         if bookmark::sandboxed() {
             match bookmark::open(&bookmark::file_for(&self.args.config), &path) {
                 Ok(access) => self.vault_access = Some(access),
-                Err(e) => {
+                Err(bookmark::AccessError::NotFound(e)) => {
+                    // An unplugged drive, or one not mounted yet at login: nothing to allow,
+                    // so no panel. It is looked for again like any missing folder.
+                    eprintln!("vault access: {e}");
+                    self.vault_access = None;
+                    self.vault_problem(&path, VaultProblem::NotFound);
+                    return;
+                }
+                Err(bookmark::AccessError::NoAccess(e)) => {
                     eprintln!("vault access: {e}");
                     self.vault_access = None;
                     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -626,14 +686,14 @@ impl App {
                 );
                 self._vault_watcher = watcher;
                 self.vault_retry = None;
-                self.set_vault_status(graph.capped.then(capped_status));
+                self.set_vault_status(folder_status(graph.capped, self._vault_watcher.is_some()));
                 self.folder = FolderInfo { path: Some(tilde_path(&path)), kind: Some(kind), reason, capped: graph.capped, problem: None };
                 self.send_folder();
                 self.use_engine(true);
                 self.send_graph(graph);
                 let proxy = self.proxy.clone();
                 self.presence = Presence::start(&path, move |s| {
-                    let _ = proxy.send_event(AppEvent::Presence(s.map(Box::new)));
+                    let _ = proxy.send_event(AppEvent::Presence(generation, s.map(Box::new)));
                 });
             }
             Err(problem) => self.vault_problem(&path, problem),
@@ -646,11 +706,38 @@ impl App {
         let status = problem.status(path);
         eprintln!("[{:.0} ms] {status} ({problem:?}); retrying every {} s and on mount", self.ms(), VAULT_RETRY.as_secs());
         self._vault_watcher = None;
-        self.presence = Presence::default();
+        // A graph the old watcher already sent must not replace the last good picture.
+        self.vault_gen += 1;
+        self.reset_presence();
         self.folder = FolderInfo { path: Some(tilde_path(path)), problem: Some(status.clone()), ..self.folder.clone() };
         self.send_folder();
         self.set_vault_status(Some(status));
         self.vault_retry = Some(Instant::now() + VAULT_RETRY);
+        let holds_notes = self.shown.is_some() || !self.sent.is_empty() || (self.engine_cached && self.args.cache.exists());
+        if self.hide_after.is_some() && holds_notes {
+            // The last picture, one being laid out or the saved positions still hold what
+            // was just hidden, and without the folder there is no telling which notes those are.
+            self.clear_picture();
+        }
+    }
+
+    /// Takes the notes off the screen, out of the layout engine and out of its saved
+    /// positions (which hold note names). A readable folder brings the picture back.
+    fn clear_picture(&mut self) {
+        eprintln!("[{:.0} ms] something was hidden while the folder is away: clearing the picture", self.ms());
+        self.stop_bursts();
+        self.shown = None;
+        // Waited for: a run that settles right now would save the old names again.
+        if let Some(engine) = self.engine.take() {
+            engine.stop();
+        }
+        if self.engine_cached
+            && let Err(e) = PositionCache::remove(&self.args.cache)
+        {
+            eprintln!("layout cache: {e}");
+        }
+        self.use_engine(self.engine_cached);
+        self.redraw_scene();
     }
 
     /// The vault is missing and a volume mounted, or the retry timer is due.
@@ -661,18 +748,19 @@ impl App {
         }
     }
 
+    /// Unmounted or moved away while watched: keep the last picture and say so.
+    fn on_vault_gone(&mut self, generation: u64, problem: VaultProblem) {
+        if generation == self.vault_gen
+            && let Some(path) = self.vault_path()
+        {
+            self.vault_problem(&path, problem);
+        }
+    }
+
     /// A graph from the vault watcher: an edit. Notes it saved are remembered, and
     /// their bursts start once the layout frame that shows this graph arrives.
     fn on_graph(&mut self, generation: u64, graph: Graph) {
         if generation != self.vault_gen {
-            return;
-        }
-        if graph.nodes.is_empty()
-            && let Some(path) = self.vault_path()
-            && let Err(problem) = VaultProblem::check(&path)
-        {
-            // Unmounted or moved away while watched: keep the last picture and say so.
-            self.vault_problem(&path, problem);
             return;
         }
         eprintln!(
@@ -686,7 +774,7 @@ impl App {
         if graph.capped != self.folder.capped {
             self.folder.capped = graph.capped;
             self.send_folder();
-            self.set_vault_status(graph.capped.then(capped_status));
+            self.set_vault_status(folder_status(graph.capped, true));
         }
         // While the Obsidian plugin is live, its save reports start the bursts instead.
         if self.edit_burst.is_some()
@@ -705,16 +793,32 @@ impl App {
 
     fn send_graph(&mut self, graph: Graph) {
         let layout = LayoutGraph::from_graph(&graph);
-        if let Some(engine) = &self.engine {
-            engine.set_graph(graph.clone());
+        if let Some(engine) = &self.engine
+            && !engine.set_graph(graph.clone())
+        {
+            // It panicked on an earlier graph. Without a new one no edit would ever show
+            // again. Tried once per graph, so a graph it can't handle doesn't loop.
+            eprintln!("[{:.0} ms] the layout thread stopped; starting a new one", self.ms());
+            self.engine = None;
+            self.use_engine(self.engine_cached);
+            if let Some(engine) = &self.engine {
+                engine.set_graph(graph.clone());
+            }
         }
         self.sent.push((graph, layout));
     }
 
-    fn look_for(&self, graph: &Graph, layout: &LayoutGraph) -> Look {
+    /// The look of the graph with this layout generation.
+    fn look_for(&self, generation: u64, graph: &Graph, layout: &LayoutGraph) -> Look {
         let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0);
         let mut look = derive_look(graph, layout, &self.cfg, &LookContext { now_ms, light: false });
         self.presence.apply(&mut look, graph, layout, &self.style, now_ms);
+        if self.hide_after.is_some_and(|g| generation <= g) {
+            // Some of these notes were just hidden. Which ones isn't known until the folder
+            // has been read again, which can take a while: no names until then.
+            look.labels.clear();
+            look.label_count = 0;
+        }
         look
     }
 
@@ -738,22 +842,35 @@ impl App {
                 self.pick_when_drawn = true;
             }
         }
+        // A folder was hidden: its notes must go now, not when the wallpaper is unpaused.
+        let hiding = self.hide_after.is_some_and(|g| frame.generation > g);
+        if hiding && frame.settled {
+            self.hide_after = None;
+        }
+        let same;
         self.shown = Some(match self.shown.take() {
             // Another frame of the graph on screen: only the positions move.
-            Some(s) if s.generation == frame.generation => Shown { positions: frame.positions, ..s },
+            Some(s) if s.generation == frame.generation => {
+                same = s.positions == frame.positions;
+                Shown { positions: frame.positions, ..s }
+            }
             old => {
                 let (graph, layout) = (self.sent[0].0.clone(), self.sent[0].1.clone());
-                // The look only depends on the graph and config: reuse it while the
-                // notes and links are the same.
-                let look = match old {
-                    Some(s) if s.layout.id == layout.id && s.layout.links == layout.links => s.look,
-                    _ => self.look_for(&graph, &layout),
-                };
+                // A new graph always gets a new look: tags, dates and sizes count too,
+                // not only the notes and links.
+                let look = self.look_for(frame.generation, &graph, &layout);
+                same = old.is_some_and(|s| same_picture((&s.layout, &s.look, &s.positions), (&layout, &look, &frame.positions)));
                 Shown { generation: frame.generation, graph, layout, look, positions: frame.positions }
             }
         });
         self.send_tags();
-        self.invalidate_scene();
+        // Most saves change nothing you can see: leave the picture alone then. A screen
+        // still owed a drawing stays marked, and the first-run picker waits for one.
+        if hiding {
+            self.redraw_scene();
+        } else if !same || self.pick_when_drawn {
+            self.invalidate_scene();
+        }
         self.start_bursts(frame.generation);
     }
 
@@ -775,7 +892,8 @@ impl App {
             self.bursts.retain(|(b, _)| *b != id);
             self.bursts.push((id, now));
         }
-        self.bursts.truncate(MAX_BURSTS);
+        // Over the limit, the oldest make room: the newest is the one being looked at.
+        self.bursts.drain(..self.bursts.len().saturating_sub(MAX_BURSTS));
         eprintln!("[{:.0} ms] edit burst: {} note(s)", self.ms(), self.bursts.len());
         for s in &mut self.screens {
             s.bursts_dirty = true;
@@ -809,7 +927,8 @@ impl App {
     fn on_config(&mut self, cfg: Config) {
         let old_vault = self.vault_path();
         let old = std::mem::replace(&mut self.cfg, cfg);
-        let vault_changed = self.vault_path() != old_vault
+        let vault_changed = std::mem::take(&mut self.config_broken)
+            || self.vault_path() != old_vault
             || old.ignore_paths != self.cfg.ignore_paths
             || old.show_unresolved_links != self.cfg.show_unresolved_links
             || old.source_kind != self.cfg.source_kind
@@ -823,15 +942,24 @@ impl App {
         if old.hide_menu_bar_icon != self.cfg.hide_menu_bar_icon || old.show_in_dock != self.cfg.show_in_dock {
             self.apply_app_prefs();
         }
+        let hides = rules::hides_more(&old.ignore_paths, &self.cfg.ignore_paths);
+        if hides {
+            self.hide_after = Some(self.sent_base + self.sent.len() as u64);
+        }
         if let Some(s) = self.shown.take() {
-            let look = self.look_for(&s.graph, &s.layout);
+            let look = self.look_for(s.generation, &s.graph, &s.layout);
             self.shown = Some(Shown { look, ..s });
         }
         if vault_changed {
             // A background reload never pops the folder picker; the menu says what to do.
             self.open_vault_or_ask(false);
         }
-        self.invalidate_scene();
+        if hides {
+            // Also while paused: the names go now.
+            self.redraw_scene();
+        } else {
+            self.invalidate_scene();
+        }
         if let Some(s) = &self.settings {
             s.config_changed();
         }
@@ -859,9 +987,9 @@ impl App {
     }
 
     /// Whether anything may move now: not paused, nobody away, and power allows it
-    /// (Low Power Mode never; battery only in Showcase).
+    /// (Low Power Mode or a hot Mac never; battery only in Showcase).
     fn motion_allowed(&self) -> bool {
-        !self.paused && !self.away && self.power.motion_allowed(self.cfg.motion_mode)
+        !self.paused && !self.away.any() && self.power.motion_allowed(self.cfg.motion_mode)
     }
 
     /// Breathing as Core Animation should run it now: off when motion isn't allowed,
@@ -886,9 +1014,13 @@ impl App {
     }
 
     fn invalidate_scene(&mut self) {
-        if self.paused {
-            return;
+        if !self.paused {
+            self.redraw_scene();
         }
+    }
+
+    /// Redraws every screen, paused or not.
+    fn redraw_scene(&mut self) {
         for s in &mut self.screens {
             s.scene_dirty = true;
             s.frame_dirty = true;
@@ -927,11 +1059,12 @@ impl App {
         let Some(gpu) = self.gpu.as_ref() else { return Err(ScreenError::Gpu) };
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = preferred_format(&caps.formats);
+        let ([width, height], drawn) = gpu.drawable([size.width, size.height]);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
-            width: size.width.max(1),
-            height: size.height.max(1),
+            width,
+            height,
             present_mode: wgpu::PresentMode::Fifo,
             // One frame in flight: we draw rarely, so latency never builds up, and
             // fewer full-screen buffers stay alive.
@@ -958,6 +1091,7 @@ impl App {
             ns_window,
             surface,
             config,
+            drawn,
             renderer,
             overlay,
             scene_dirty: true,
@@ -966,6 +1100,8 @@ impl App {
             burst_overlay: None,
             scene_layer,
             bursts_dirty: false,
+            draw_failed: false,
+            recheck: Recheck::default(),
         });
         Ok(())
     }
@@ -982,7 +1118,7 @@ impl App {
     }
 
     fn draw(&mut self, id: WindowId) {
-        if self.away {
+        if self.away.any() {
             // Nobody can see it; screens stay dirty and draw when the user is back.
             return;
         }
@@ -994,9 +1130,14 @@ impl App {
             // Nothing new, or hidden: a hidden screen stays dirty and draws when seen.
             return;
         }
-        let drew = s.frame_dirty;
+        let mut drew = false;
         if s.frame_dirty {
             Self::draw_scene(gpu, s, self.shown.as_ref(), self.theme, &self.style, displays::Fit { opts: &self.framing, span }, breathing);
+            drew = !s.frame_dirty;
+            s.draw_failed = !drew;
+            if drew {
+                s.recheck.reset();
+            }
         }
         if s.bursts_dirty {
             s.bursts_dirty = false;
@@ -1045,7 +1186,7 @@ impl App {
                 }
             },
         };
-        let scale = s.window.scale_factor() as f32;
+        let scale = s.scale();
         if s.scene_dirty || !s.renderer.has_targets() {
             let points = [size[0] as f32 / scale, size[1] as f32 / scale];
             let data = match shown {
@@ -1064,13 +1205,21 @@ impl App {
             Output::Layer(t) => t.texture.create_view(&Default::default()),
             Output::Frame(f) => f.texture.create_view(&Default::default()),
         };
+        let mut glow_drawn = true;
         match &mut s.overlay {
-            Some(o) => {
+            // Only a look that breathes needs its glow apart. (By the style, not by
+            // whether it breathes right now: a pause must not need a redraw.)
+            Some(o) if style.animates() => {
                 s.renderer.composite_scene_only(gpu, &view, style);
-                o.draw(gpu, &s.renderer, style);
+                glow_drawn = o.draw(gpu, &s.renderer, style);
                 o.set_breathing(breathing);
             }
-            None => s.renderer.composite(gpu, &view, style, 1.0),
+            overlay => {
+                s.renderer.composite(gpu, &view, style, 1.0);
+                if let Some(o) = overlay {
+                    o.hide();
+                }
+            }
         }
         drop(view);
         match target {
@@ -1088,8 +1237,9 @@ impl App {
                 gpu.queue.present(f);
             }
         }
-        eprintln!("scene drawn in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
-        s.frame_dirty = false;
+        eprintln!("scene drawn in {:.1} ms{}", t0.elapsed().as_secs_f64() * 1000.0, if glow_drawn { "" } else { ", but not its glow" });
+        // The picture is up without its glow: still owed.
+        s.frame_dirty = !glow_drawn;
     }
 
     /// Bakes the running bursts for this screen and hands them to Core Animation,
@@ -1114,7 +1264,7 @@ impl App {
         if s.burst_overlay.is_none() {
             s.burst_overlay = BurstOverlay::new(gpu, ns_window);
         }
-        let scale = s.window.scale_factor() as f32;
+        let scale = s.scale();
         // Framed per screen exactly as its scene is (span mode included).
         let framing = fit.framing(&shown.positions, &shown.layout.degree, s.rect());
         let Some(o) = &mut s.burst_overlay else { return 0 };
@@ -1160,38 +1310,52 @@ impl App {
                 if let Some(s) = &self.settings {
                     s.focus();
                 } else {
-                    if !self.args.config.exists() && config::save(&self.args.config, &self.cfg).is_err() {
+                    if !self.write_new_config() {
                         return;
                     }
-                    match SettingsWindow::open(event_loop, self.args.config.clone()) {
+                    let proxy = self.proxy.clone();
+                    let on_action = move |a| {
+                        let _ = proxy.send_event(AppEvent::Page(a));
+                    };
+                    match SettingsWindow::open(event_loop, self.args.config.clone(), on_action) {
                         Ok(w) => {
                             self.settings = Some(w);
                             self.send_tags();
                             self.send_folder();
                         }
-                        Err(e) => eprintln!("settings window: {e}"),
+                        Err(e) => {
+                            desktop::notice("Couldn't open Settings", &format!("The error was: {e}."));
+                            return;
+                        }
                     }
                 }
                 // A menu-bar app isn't frontmost: bring the window forward.
                 desktop::activate();
             }
             Action::OpenConfigFile => {
-                if !self.args.config.exists() && config::save(&self.args.config, &self.cfg).is_err() {
+                if !self.write_new_config() {
                     return;
                 }
                 desktop::open(&self.args.config);
             }
             Action::ExportPng => match self.export_png() {
                 Ok(path) => desktop::reveal(&path),
-                Err(e) => eprintln!("export failed: {e}"),
+                Err(e) => desktop::notice("Couldn't export the picture", &e),
             },
             Action::ToggleLogin => {
                 let want = !desktop::login::enabled();
-                if let Err(e) = desktop::login::set(want) {
-                    eprintln!("start at login: {e}");
-                    if let Some(m) = &self.menu {
-                        m.set_status("Start at Login needs the installed app");
-                    }
+                let result = desktop::login::set(want);
+                if want && desktop::login::needs_approval() {
+                    desktop::notice(
+                        "Start at Login is switched off in System Settings",
+                        "Turn on Notes Backdrop under Login Items, in the window that opens next.",
+                    );
+                    desktop::login::open_system_settings();
+                } else if let Err(e) = result {
+                    desktop::notice(
+                        "Couldn't change Start at Login",
+                        &format!("It works for the installed app, in your Applications folder. The error was: {e}"),
+                    );
                 }
                 if let Some(m) = &self.menu {
                     m.set_login(desktop::login::enabled());
@@ -1208,10 +1372,26 @@ impl App {
         }
     }
 
-    /// The folder picker. A picked folder becomes the vault: saved in the config (the
-    /// config watcher then rescans) and, in the sandbox, bookmarked so it can be read
-    /// again after a relaunch. Returns whether a folder was picked.
+    /// Makes the config file if there is none yet. `false` (after telling the user): it
+    /// can't be written.
+    fn write_new_config(&self) -> bool {
+        if self.args.config.exists() {
+            return true;
+        }
+        let saved = config::save(&self.args.config, &self.cfg);
+        if let Err(e) = &saved {
+            save_failed(e);
+        }
+        saved.is_ok()
+    }
+
+    /// The folder picker. A picked folder becomes the vault: saved in the config, opened
+    /// and, in the sandbox, bookmarked so it can be read again after a relaunch. Returns
+    /// whether a folder was picked and saved.
     fn choose_vault(&mut self, start: Option<&std::path::Path>, title: &str) -> bool {
+        // However this one ends, the first run's own picker doesn't follow it.
+        self.first_run_pick = false;
+        self.pick_when_drawn = false;
         desktop::activate();
         let mut dialog = rfd::FileDialog::new().set_title(title);
         if let Some(dir) = start {
@@ -1221,25 +1401,35 @@ impl App {
             eprintln!("[{:.0} ms] folder picker closed without a choice", self.ms());
             return false;
         };
+        let (cfg, kept) = match config::save_vault(&self.args.config, &self.cfg, &dir.to_string_lossy()) {
+            Ok(saved) => saved,
+            Err(e) => {
+                save_failed(&e);
+                return false;
+            }
+        };
+        if let Some(copy) = kept {
+            desktop::notice(
+                "Your old settings file was kept",
+                &format!(
+                    "config.json had a mistake in it and couldn't be read, so a new one was made for this folder. \
+                     The old one is next to it as {}, with your settings. Ignored folders that could be made out in \
+                     it are still ignored; check them in Settings.",
+                    copy.file_name().unwrap_or_default().to_string_lossy()
+                ),
+            );
+        }
         if bookmark::sandboxed()
             && let Err(e) = bookmark::save(&bookmark::file_for(&self.args.config), &dir)
         {
             eprintln!("vault bookmark: {e}");
         }
-        let same = self.vault_path().as_deref() == Some(dir.as_path());
-        let mut cfg = self.cfg.clone();
-        if !self.args.config.exists() {
-            // A new install starts still (lightness first); motion is opt-in.
-            cfg.motion_mode = config::MotionMode::Still;
-        }
-        cfg.vault_path = Some(dir.to_string_lossy().into_owned());
+        // Applied here, not when the watcher reports the file: it says nothing if the file
+        // already named this folder (picked again to grant access, or over `--vault`).
         self.args.vault = None;
-        if let Err(e) = config::save(&self.args.config, &cfg) {
-            eprintln!("could not save the config: {e}");
-        }
-        if same {
-            // The config doesn't change, so the watcher won't rescan: the folder was
-            // picked again to grant access.
+        let opens = self.vault_gen;
+        self.on_config(cfg);
+        if self.vault_gen == opens {
             self.open_vault_or_ask(false);
         }
         true
@@ -1287,7 +1477,17 @@ impl App {
     fn sync_displays(&mut self, event_loop: &ActiveEventLoop) {
         let now = displays::monitors(event_loop);
         let old: Vec<Geom> = self.screens.iter().map(|s| s.geom).collect();
-        let changes = displays::diff(&old, &now);
+        let mut changes = displays::diff(&old, &now);
+        // A display that went and came back looks the same in that list, though macOS may
+        // have moved its window to another one meanwhile: check where each window really is.
+        for geom in &now {
+            if let Some(s) = self.screens.iter().find(|s| s.geom == *geom)
+                && let Some(at) = s.ns_window.as_deref().and_then(|w| displays::window_rect(w, &now))
+                && rules::misplaced(at, [geom.x, geom.y, geom.w, geom.h])
+            {
+                changes.push(displays::Change::Update(*geom));
+            }
+        }
         if changes.is_empty() {
             return;
         }
@@ -1320,34 +1520,26 @@ impl App {
     fn on_system(&mut self, event: SysEvent, event_loop: &ActiveEventLoop) {
         match event {
             SysEvent::Displays => self.sync_displays(event_loop),
-            SysEvent::Away => {
-                if !self.away {
-                    eprintln!("[{:.0} ms] away: drawing nothing", self.ms());
-                    self.away = true;
+            SysEvent::Away(cause) => {
+                let was = self.away.any();
+                self.away.begin(cause);
+                if !was {
+                    eprintln!("[{:.0} ms] away ({cause:?}): drawing nothing", self.ms());
                     self.away_check = Instant::now() + AWAY_CHECK;
                     self.stop_bursts();
                     self.update_breathing();
                 }
             }
-            SysEvent::Back => {
-                if self.away {
-                    eprintln!("[{:.0} ms] back", self.ms());
-                }
-                self.away = false;
-                self.power = PowerState::read();
-                // Displays may have changed while asleep, and recency colours age.
-                self.sync_displays(event_loop);
-                if let Some(s) = self.shown.take() {
-                    let look = self.look_for(&s.graph, &s.layout);
-                    let changed = look != s.look;
-                    self.shown = Some(Shown { look, ..s });
-                    if changed {
-                        eprintln!("[{:.0} ms] look aged while away; redrawing", self.ms());
-                        self.invalidate_scene();
+            SysEvent::Back(cause) => {
+                let was = self.away.any();
+                self.away.end(cause);
+                // Awake but still locked, say: the event that ends that does the rest.
+                if !self.away.any() {
+                    if was {
+                        eprintln!("[{:.0} ms] back", self.ms());
                     }
+                    self.on_back(event_loop);
                 }
-                self.update_breathing();
-                self.recheck_visibility();
             }
             SysEvent::Space => {
                 eprintln!("[{:.0} ms] space changed", self.ms());
@@ -1356,17 +1548,16 @@ impl App {
             SysEvent::Mounts => {
                 if self.vault_retry.is_some() {
                     self.retry_vault();
-                } else if let Some(path) = self.vault_path()
-                    && self._vault_watcher.is_some()
-                    && let Err(problem) = VaultProblem::check(&path)
-                {
-                    self.vault_problem(&path, problem);
+                } else if let Some(w) = &self._vault_watcher {
+                    // On its thread: a network share that dropped off can take a long
+                    // time to answer, and the menu would hang with it.
+                    w.check_folder();
                 }
             }
             SysEvent::Power => {
                 let power = PowerState::read();
                 if power != self.power {
-                    eprintln!("[{:.0} ms] power: low power mode {}, on battery {}", self.ms(), power.low_power, power.on_battery);
+                    eprintln!("[{:.0} ms] power: low power mode {}, on battery {}, hot {}", self.ms(), power.low_power, power.on_battery, power.hot);
                     self.power = power;
                     if !self.motion_allowed() {
                         self.stop_bursts();
@@ -1377,10 +1568,34 @@ impl App {
         }
     }
 
+    /// The user can see the screens again: catch up on what changed meanwhile.
+    fn on_back(&mut self, event_loop: &ActiveEventLoop) {
+        // A renamed parent folder sends no event of its own.
+        if let Some(w) = &self._vault_watcher {
+            w.check_folder();
+        }
+        self.power = PowerState::read();
+        // Displays may have changed while asleep, and recency colours age.
+        self.sync_displays(event_loop);
+        if let Some(s) = self.shown.take() {
+            let look = self.look_for(s.generation, &s.graph, &s.layout);
+            let changed = look != s.look;
+            self.shown = Some(Shown { look, ..s });
+            if changed {
+                eprintln!("[{:.0} ms] look aged while away; redrawing", self.ms());
+                self.invalidate_scene();
+            }
+        }
+        self.update_breathing();
+        self.recheck_visibility();
+    }
+
     /// Looks at every screen's visibility and draws the ones that are now visible
     /// and out of date.
     fn recheck_visibility(&mut self) {
         for s in &mut self.screens {
+            // What macOS says about visibility can lag behind the event: look again soon.
+            s.recheck.reset();
             if s.check_visible() && s.frame_dirty {
                 s.window.request_redraw();
             }
@@ -1390,9 +1605,9 @@ impl App {
     /// Renders the first screen's current picture to a PNG in ~/Pictures/Notes Backdrop.
     fn export_png(&self) -> Result<PathBuf, String> {
         let (Some(gpu), Some(screen), Some(sh)) = (&self.gpu, self.screens.first(), &self.shown) else {
-            return Err("nothing to export yet".into());
+            return Err("There is no picture yet. Try again once your notes are on the desktop.".into());
         };
-        let scale = screen.window.scale_factor() as f32;
+        let scale = screen.scale();
         let size = [screen.config.width, screen.config.height];
         let points = [size[0] as f32 / scale, size[1] as f32 / scale];
         let framing = displays::screen_framing(&sh.positions, &sh.layout.degree, &self.framing, screen.rect(), self.span_rect);
@@ -1403,11 +1618,12 @@ impl App {
         // real ~/Pictures (allowed by the pictures entitlement); resolve it so Finder
         // shows the real folder.
         let dir = home.join("Pictures").join(config::APP_DIR);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let failed = |e: String| format!("It couldn't be saved in Pictures/{}. The error was: {e}.", config::APP_DIR);
+        std::fs::create_dir_all(&dir).map_err(|e| failed(e.to_string()))?;
         let dir = dir.canonicalize().unwrap_or(dir);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let path = dir.join(format!("notes-backdrop-{stamp}.png"));
-        write_png(&path, size, &rgba).map_err(|e| e.to_string())?;
+        write_png(&path, size, scale, &rgba).map_err(|e| failed(e.to_string()))?;
         Ok(path)
     }
 }
@@ -1473,7 +1689,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.on_action(Action::CheckForUpdates, event_loop);
         }
         self.start_background();
-        if self.vault_path().is_none() {
+        if self.vault_path().is_none() && !self.config_broken {
             // First run: the sample graph shows until a folder is picked. The picker is
             // modal and stops the event loop, so it waits until the sample is drawn;
             // the timer opens it anyway if nothing gets drawn (screen hidden, no GPU).
@@ -1489,10 +1705,20 @@ impl ApplicationHandler<AppEvent> for App {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
             AppEvent::Graph(generation, g) => self.on_graph(generation, *g),
+            AppEvent::VaultGone(generation, problem) => self.on_vault_gone(generation, problem),
             AppEvent::Opened { generation, path, result } => self.on_opened(generation, path, result),
             AppEvent::Layout(epoch, f) => self.on_layout(epoch, *f),
+            // Already applied (a folder just picked), now seen by the watcher.
+            AppEvent::Config(c) if *c == self.cfg && !self.config_broken => {}
             AppEvent::Config(c) => self.on_config(*c),
-            AppEvent::Presence(s) => self.on_presence(s.map(|s| *s)),
+            AppEvent::Presence(generation, s) => {
+                // Not the state of a folder that has been left since.
+                if generation == self.vault_gen {
+                    self.on_presence(s.map(|s| *s));
+                }
+            }
+            AppEvent::Page(PageAction::ChooseFolder) => self.on_action(Action::ChooseFolder, event_loop),
+            AppEvent::Page(PageAction::Quit) => self.on_action(Action::Quit, event_loop),
             AppEvent::Menu(e) => {
                 if let Some(action) = self.menu.as_ref().and_then(|m| m.action(&e)) {
                     self.on_action(action, event_loop);
@@ -1513,6 +1739,11 @@ impl ApplicationHandler<AppEvent> for App {
         }
     }
 
+    /// Quitting, by whatever way. Closing Settings saves what is typed in it.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.settings = None;
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if let Some(s) = &mut self.settings
             && s.window_id() == id
@@ -1525,11 +1756,11 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             WindowEvent::RedrawRequested => self.draw(id),
             WindowEvent::Occluded(_) => {
-                if let Some(s) = self.screens.iter_mut().find(|s| s.window.id() == id)
-                    && s.check_visible()
-                    && s.frame_dirty
-                {
-                    s.window.request_redraw();
+                if let Some(s) = self.screens.iter_mut().find(|s| s.window.id() == id) {
+                    s.recheck.reset();
+                    if s.check_visible() && s.frame_dirty {
+                        s.window.request_redraw();
+                    }
                 }
             }
             WindowEvent::Resized(size) => {
@@ -1546,28 +1777,30 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        // A screen that is hidden *and* has something new to show is re-checked once a
-        // second (occlusion events alone can be missed).
+        // A screen that has something new to show but is hidden, or failed to draw it, is
+        // looked at again: soon at first, then ever less often (occlusion events alone can
+        // be missed).
         // While away (asleep, locked) the notification that ends it does the work;
         // a slow check covers a missed one. Power changes arrive as notifications, so
         // nothing else wakes a still wallpaper.
         let mut wake: Option<Instant> = None;
-        if self.away {
+        if self.away.any() {
             if now >= self.away_check {
                 self.away_check = now + AWAY_CHECK;
                 if self.screens.iter_mut().any(|s| s.check_visible()) {
                     eprintln!("[{:.0} ms] a screen is visible while away; resuming", self.ms());
-                    self.on_system(SysEvent::Back, event_loop);
+                    self.away = Away::default();
+                    self.on_back(event_loop);
                 }
             }
             wake = Some(self.away_check);
         } else {
             for s in &mut self.screens {
-                if s.frame_dirty && !s.visible {
-                    wake = Some(now + Duration::from_secs(1));
-                    if s.check_visible() {
+                if s.frame_dirty && (!s.visible || s.draw_failed) {
+                    if s.recheck.due(now) && s.check_visible() {
                         s.window.request_redraw();
                     }
+                    wake = wake.into_iter().chain(s.recheck.at()).min();
                 }
             }
         }
@@ -1582,7 +1815,7 @@ impl ApplicationHandler<AppEvent> for App {
         if let Some(next) = self.step_presence() {
             wake = Some(wake.map_or(next, |w| w.min(next)));
         }
-        if !self.away && let Some(next) = self.step_bursts(now) {
+        if !self.away.any() && let Some(next) = self.step_bursts(now) {
             wake = Some(wake.map_or(next, |w| w.min(next)));
         }
         event_loop.set_control_flow(match wake {
@@ -1600,7 +1833,18 @@ fn main() {
     {
         migrate::run(dir);
     }
-    let cfg = load_config(&args.config);
+    let (mut cfg, mut config_error) = load_config(&args.config);
+    if let Some(e) = &config_error {
+        desktop::notice(
+            "Notes Backdrop can't read your settings",
+            &format!(
+                "config.json: {e}.\n\nThe file is untouched. Correct it with Open Config File in the menu-bar icon's \
+                 menu and your settings come back at once. Until then a sample graph shows."
+            ),
+        );
+        // It may have been corrected while the alert was up, before anything watches it.
+        (cfg, config_error) = load_config(&args.config);
+    }
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)
         .build()
@@ -1611,6 +1855,7 @@ fn main() {
         style: Theme::from_config(&cfg).style(&cfg, false),
         framing: FramingOptions::from_config(&cfg),
         cfg,
+        config_broken: config_error.is_some(),
         args,
         gpu: None,
         screens: Vec::new(),
@@ -1625,12 +1870,13 @@ fn main() {
         vault_gen: 0,
         vault_retry: None,
         vault_status: false,
+        hide_after: None,
         first_run_pick: false,
         pick_when_drawn: false,
         _config_watcher: None,
         started: Instant::now(),
         power: PowerState::read(),
-        away: false,
+        away: Away::default(),
         away_check: Instant::now(),
         span: displays::span_from_env(),
         span_rect: None,
@@ -1710,6 +1956,9 @@ mod tests {
         assert_eq!(thousands(35_000), "35,000");
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(capped_status(), "Showing the first 35,000 files");
+        assert_eq!(folder_status(false, true), None);
+        assert_eq!(folder_status(true, true), Some(capped_status()));
+        assert!(folder_status(true, false).unwrap().starts_with("Not updating live"));
     }
 
     #[test]
@@ -1723,6 +1972,18 @@ mod tests {
         assert!(matches!(VaultProblem::check(&file), Err(VaultProblem::Unreadable(_))));
         assert_eq!(VaultProblem::NotFound.status(std::path::Path::new("/Volumes/USB")), "Folder not found: /Volumes/USB");
         assert_eq!(VaultProblem::NoAccess.status(std::path::Path::new("/Volumes/USB")), "Choose Folder… to allow access to /Volumes/USB");
+    }
+
+    #[test]
+    fn a_broken_config_is_not_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let (cfg, error) = load_config(&path);
+        assert_eq!((cfg.motion_mode, error), (config::MotionMode::Still, None));
+        std::fs::write(&path, r#"{"zoom": 2,}"#).unwrap();
+        let (cfg, error) = load_config(&path);
+        assert_eq!(cfg, Config::new_install());
+        assert!(error.is_some_and(|e| e.contains("line 1")));
     }
 
     #[test]

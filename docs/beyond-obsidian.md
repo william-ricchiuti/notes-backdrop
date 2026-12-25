@@ -1,6 +1,9 @@
 # Beyond Obsidian: other notes apps and any folder
 
-Status: design, 2026-11-19. Builds the five agreed groups: standard Markdown links and other
+Status: the design from 2026-11-19, built and released in 1.0.0-beta.2. Since then the Obsidian
+reader has changed too (code, tags and links with a shared name), so "unchanged" and
+"byte-identical" below are about the state in November; [`CHANGELOG.md`](../CHANGELOG.md) has the
+differences. It builds the five agreed groups: standard Markdown links and other
 notes apps (Logseq, Dendron, Foam, Zettlr, org-roam), an "any folder" mode, folder-type
 detection, guardrails, and wording plus onboarding.
 
@@ -85,10 +88,10 @@ Validation follows the existing `Enum` rule: anything else is an invalid key (dr
 file with an issue, rejecting a patch). Both keys are native only; the web version rejects
 them as unknown, like the native themes.
 
-Colour needs no new key. In `folder` mode a node's tag is its file type (`markdown`,
+Colour needs no new key. In `folder` mode a node's tag is its file type (`text`,
 `image`, `code`, `document`, `data`, `audio`, `video`, `archive`, `folder`, `other`), so
-`nodeColorMode: "tag"` colours by file type and `"folder"` by top-level folder; the settings
-page labels them that way. Recency glow uses `mtime` as before.
+with a palette chosen, `nodeColorMode: "tag"` colours by file type and `"folder"` by top-level
+folder; the settings page labels them that way. Recency glow uses `mtime` as before.
 
 `nodeSize: "fileSize"` sets `Node.weight` to a degree-equivalent of the file size,
 `(log2(1 + bytes / 1024))² / 4` (1 KB ≈ 0.25, 1 MB ≈ 25, 1 GB ≈ 100), which the layout
@@ -129,6 +132,7 @@ path and `stat` rules, no extra entitlements):
   every kind. `ignorePaths` still applies on top.
 - **iCloud placeholders:** a file or folder with the `SF_DATALESS` flag (from `lstat`,
   which never downloads) is skipped, as are `.icloud` stubs (hidden, so already skipped).
+  Change events on such files are passed by too, so nothing downloads them while the app runs.
   Nothing is opened or listed unless it is already on disk.
 - **Bounded reads:** a note over 4 MB is read only for its first 4 MB, and the folder
   reader never opens files at all; it only uses `lstat`.

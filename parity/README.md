@@ -1,15 +1,22 @@
 # Parity test
 
 The Rust reader (`crates/core`) must produce the same graph and excerpts as the web
-version's `parser.js`. Node and link *order* is ignored; everything else must match.
+version's `parser.js`. Node and link *order* is ignored; everything else must match,
+except for the differences listed below.
 
 ```bash
 parity/run.sh <notes-backdrop-web checkout> [vault [ignore-path...]]
 ```
 
-Run it against the web version at **v1.2.0** (commit `b18445d`):
-`git -C ../notes-backdrop-web checkout b18445d`. v1.3.0 added `graphSource` and changed
-`idleFps`, so the config cases don't match a newer checkout.
+The two halves need different versions of the web app:
+
+- **Graph and excerpts:** a version whose changelog says "Links and tags closer to
+  Obsidian" (after v1.3.1). Older ones read code as links, cut tags at the first accent
+  and link a name to every note that has it; the native app did the same until December
+  2026 and no longer does.
+- **Config:** **v1.2.0** (commit `b18445d`). v1.3.0 added `graphSource` and changed
+  `idleFps`, so the config cases don't match a newer checkout. Point `CONFIG_WEB` at a
+  second checkout: `CONFIG_WEB=../web-1.2.0 parity/run.sh ../notes-backdrop-web`.
 
 Parity covers Obsidian vaults only. `vw-dump` reads a folder as `obsidian` unless you pass
 `--kind` (`notes`, `logseq`, `dendron`, `folder`), so `run.sh` checks exactly the reader the
@@ -17,18 +24,38 @@ web version has. The other kinds have their own unit tests in `crates/core`.
 
 - Always checks a generated edge-case vault (`make-fixture.js`): duplicate names,
   case-insensitive and path links, aliases, headings, embeds and attachments, every tag
-  syntax, CRLF, BOM, Unicode names and spaces, hidden and ignored folders, symlinks.
+  syntax, code, tables, drawings, CRLF, BOM, Unicode names and spaces, hidden and ignored
+  folders and links into them.
 - Pass your own vault to check it too, for example
   `parity/run.sh ../notes-backdrop-web ~/Vault .obsidian`.
 - `make-big.js <dir> [n]` generates a synthetic vault (35,000 notes by default) for
   speed tests.
 
-Results on 2026-11-05: identical on the fixture (3 variants), the Willy-AI vault (2,806
-nodes, 9,043 links, 2,597 excerpts) and a 35,000-note synthetic vault (104,141 links).
+Results on 2026-12-25: identical on the fixture (3 variants and 44 excerpts) against the
+web version with its parser fixes (not yet released then), and on 300 random vaults. On 2026-11-05, against v1.2.0
+and before the reader changed: identical on a real vault (2,806 nodes, 9,043 links,
+2,597 excerpts) and a 35,000-note synthetic vault (104,141 links).
 
-Known difference, on purpose: notes named `toString`, or links like `[[constructor]]`,
-crash `parser.js` (it uses plain objects as lookup tables) but work in Rust. The fixture
-avoids those names.
+Known differences, on purpose:
+
+- **Markdown links** (`[text](note.md)`) in an Obsidian vault: the web version counts them,
+  the native app doesn't (`docs/beyond-obsidian.md`).
+- **Symlinks:** the web version follows them, the native app doesn't.
+- **`ignorePaths`:** the native app also hides a note written without its extension
+  (`Private/Diary`) and takes `Private/*`, `~/…` and the full path. It ignores case
+  everywhere, the web version only on macOS and Windows.
+- **A link to an ignored name** (`[[Private/Not written yet]]`, or `[[Private]]` with `Private`
+  on the list) leaves no dot in the native app even when no such note exists.
+- **Notes over 16 MB:** the native app reads only the first 16 MB.
+- **Code:** a line such as `` ```x``` `` is inline code in the native app and opens a code
+  block in the web version. Spans written with two or more backticks can differ too.
+
+- **Embeds of names with a dot** (`![[Meeting 10.30]]`): the web version takes the end for a
+  file type and drops them.
+- An unresolved `[[/Name]]` is shown as `Name`; the web version keeps the slash.
+
+The fixture avoids all of these; Rust tests cover the native side. It also avoids notes
+named `toString` and links like `[[constructor]]`, which crashed `parser.js` v1.2.0.
 
 ## Config
 

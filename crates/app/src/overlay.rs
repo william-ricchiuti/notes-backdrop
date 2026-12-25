@@ -18,7 +18,7 @@ use objc2_core_foundation::{CFData, CFRetained, CGAffineTransform};
 use objc2_core_graphics::{CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, NSValue};
 use objc2_io_surface::IOSurfaceRef;
-use objc2_metal::{MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
+use objc2_metal::{MTLDevice, MTLGPUFamily, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
 use objc2_quartz_core::{
     CAAnimation, CAAnimationGroup, CABasicAnimation, CAFrameRateRange, CAKeyframeAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAMetalLayer,
     CATransaction, kCAAnimationDiscrete, kCAFillModeBoth, kCAFilterLinear, kCAMediaTimingFunctionEaseInEaseOut,
@@ -92,7 +92,11 @@ impl SceneLayer {
                 false,
             );
             desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-            desc.setStorageMode(MTLStorageMode::Shared);
+            // Shared on Apple GPUs only. On an Intel Mac Metal's own choice for textures
+            // (managed) stays: its GPU may refuse a shared one, and then nothing is ever drawn.
+            if hal.raw_device().supportsFamily(MTLGPUFamily::Apple7) {
+                desc.setStorageMode(MTLStorageMode::Shared);
+            }
             let raw = hal.raw_device().newTextureWithDescriptor_iosurface_plane(&desc, &surface, 0)?;
             let extent = wgpu::hal::CopyExtent { width: w, height: h, depth: 1 };
             let hal_texture = wgpu::hal::metal::Device::texture_from_raw(raw, SCENE_LAYER_FORMAT, MTLTextureType::Type2D, 1, 1, extent, None);
@@ -145,11 +149,14 @@ impl GlowOverlay {
     }
 
     /// Redraws the overlay from the renderer's current glow layer. Call after
-    /// `set_scene`. Hides the layer when there is no glow.
-    pub fn draw(&mut self, gpu: &Gpu, renderer: &WallpaperRenderer, style: &SceneStyle) {
+    /// `set_scene`. Hides the layer when there is no glow. False when there was nothing to
+    /// draw into (it happens around waking and display changes). The layer is hidden then:
+    /// its old picture was made for the old scene.
+    #[must_use]
+    pub fn draw(&mut self, gpu: &Gpu, renderer: &WallpaperRenderer, style: &SceneStyle) -> bool {
         let size = renderer.glow_size().filter(|_| renderer.has_glow() && style.glow > 0.0);
         self.layer.setHidden(size.is_none());
-        let Some([w, h]) = size else { return };
+        let Some([w, h]) = size else { return true };
         if self.config.width != w || self.config.height != h {
             self.config.width = w;
             self.config.height = h;
@@ -159,11 +166,19 @@ impl GlowOverlay {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 self.surface.configure(&gpu.device, &self.config);
-                return;
+                self.layer.setHidden(true);
+                return false;
             }
         };
         renderer.render_glow_overlay(gpu, &frame.texture.create_view(&Default::default()), style);
         gpu.queue.present(frame);
+        true
+    }
+
+    /// Hides the layer: the glow is in the scene picture itself.
+    pub fn hide(&mut self) {
+        self.layer.setHidden(true);
+        self.set_breathing(None);
     }
 
     /// Keeps the layer's frame matched to its host after a resize.

@@ -32,7 +32,7 @@ use bytemuck::{Pod, Zeroable};
 
 pub use burst::{BakedActor, BakedBurst, BurstActor, BurstInstance, BurstKey, BurstKind, BurstRenderer, EditBurst};
 pub use framing::{Framing, FramingMode, FramingOptions, OuterRing, SafeArea};
-pub use look::{LabelPick, Look, LookContext, derive_look};
+pub use look::{LabelPick, Look, LookContext, derive_look, same_picture};
 pub use scene::{BgMode, EdgeStyle, SceneData, SceneStyle, build_scene, parse_hex, style_from_config, tag_color};
 pub use theme::{Ambient, Theme};
 pub use text::{Anchor, FontFamily, TextItem, TextRenderer, TextStyle};
@@ -130,6 +130,14 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("vw"),
             required_features: if mappable { wgpu::Features::MAPPABLE_PRIMARY_BUFFERS } else { wgpu::Features::empty() },
+            // wgpu stops at 8,192 pixels a side unless asked for more; the widest
+            // displays draw at 10,240 and Apple GPUs take 16,384.
+            required_limits: wgpu::Limits {
+                max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+                // Saving such a picture reads it back in one buffer (default 256 MB).
+                max_buffer_size: adapter.limits().max_buffer_size,
+                ..Default::default()
+            },
             // Keep the driver's memory pools small; a wallpaper renders rarely.
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
@@ -169,9 +177,26 @@ impl Gpu {
         buffer
     }
 
+    /// The size to draw a `size`-pixel screen at, and how many drawn pixels each of
+    /// its pixels gets: `size` and 1, unless the GPU can't make a texture that big.
+    pub fn drawable(&self, size: [u32; 2]) -> ([u32; 2], f32) {
+        fit_texture(size, self.device.limits().max_texture_dimension_2d)
+    }
+
     pub fn headless() -> Option<Gpu> {
         Gpu::new(None, wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()))
     }
+}
+
+/// `size` scaled down, in proportion, until no side is over `max`; and the scale.
+fn fit_texture(size: [u32; 2], max: u32) -> ([u32; 2], f32) {
+    let [w, h] = size.map(|v| v.max(1));
+    let longest = w.max(h);
+    if longest <= max {
+        return ([w, h], 1.0);
+    }
+    let shrink = |v: u32| ((u64::from(v) * u64::from(max) / u64::from(longest)) as u32).max(1);
+    ([shrink(w), shrink(h)], max as f32 / longest as f32)
 }
 
 /// Picks a non-sRGB 8-bit format when offered: colours are specified as sRGB values
@@ -511,8 +536,8 @@ impl WallpaperRenderer {
         self.post(gpu, view, style, 0.0, &self.pipelines.composite);
     }
 
-    /// Draws the glow alone, premultiplied, into a target of [`Self::glow_size`]
-    /// pixels. Shown in a layer above the scene, it lets Core Animation do the
+    /// Draws the glow alone, premultiplied, into a target of [`Self::glow_size`] pixels.
+    /// It is made for the scene of the last [`Self::set_scene`] and no other. Shown in a layer above the scene, it lets Core Animation do the
     /// breathing.
     pub fn render_glow_overlay(&self, gpu: &Gpu, view: &wgpu::TextureView, style: &SceneStyle) {
         let glow = if self.has_glow { style.glow } else { 0.0 };
@@ -643,11 +668,98 @@ fn read_texture(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
     out
 }
 
-/// Writes RGBA8 pixels to a PNG file.
-pub fn write_png(path: &Path, size: [u32; 2], rgba: &[u8]) -> std::io::Result<()> {
+/// Writes RGBA8 pixels to a PNG file, tagged sRGB and `scale` pixels per point, so it
+/// opens at the size and in the colours it had on screen.
+pub fn write_png(path: &Path, size: [u32; 2], scale: f32, rgba: &[u8]) -> std::io::Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut enc = png::Encoder::new(file, size[0], size[1]);
     enc.set_color(png::ColorType::Rgba);
+    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    // 72 dpi at 1x, 144 at 2x, in pixels per metre.
+    let ppm = (f64::from(scale) * 72.0 / 0.0254).round() as u32;
+    enc.set_pixel_dims(Some(png::PixelDimensions { xppu: ppm, yppu: ppm, unit: png::Unit::Meter }));
     let mut w = enc.write_header().map_err(std::io::Error::other)?;
     w.write_image_data(rgba).map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The desktop's breathing picture (scene, glow layer blended over it) against the
+    /// one-pass picture that still wallpapers and exports use.
+    #[test]
+    fn the_breathing_layers_add_up_to_the_composite() {
+        let Some(gpu) = Gpu::headless() else { return };
+        let (w, h) = (480u32, 320u32);
+        let target = |size: [u32; 2]| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let accent = [0.49, 0.36, 1.0];
+        let style = SceneStyle { glow: 1.0, chromatic: 0.0, grain: 0.0, vignette: 0.5, ..SceneStyle::default() };
+        // A white disc (a label's colour) under a strong purple glow, and glow over the corner.
+        let data = SceneData {
+            nodes: vec![NodeInstance { center: [240.0, 160.0], radius: 20.0, color: [1.0; 4] }],
+            glow: vec![
+                NodeInstance { center: [240.0, 160.0], radius: 150.0, color: [accent[0], accent[1], accent[2], 0.7] },
+                NodeInstance { center: [0.0, 0.0], radius: 150.0, color: [accent[0], accent[1], accent[2], 0.7] },
+            ],
+            ..SceneData::default()
+        };
+        let mut r = WallpaperRenderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
+        r.set_scene(&gpu, [w, h], 1.0, &data, &style);
+        let (one, scene) = (target([w, h]), target([w, h]));
+        let small = r.glow_size().unwrap();
+        let glow = target(small);
+        r.composite(&gpu, &one.create_view(&Default::default()), &style, 1.0);
+        r.composite_scene_only(&gpu, &scene.create_view(&Default::default()), &style);
+        r.render_glow_overlay(&gpu, &glow.create_view(&Default::default()), &style);
+        let (one, scene, glow) = (read_texture(&gpu, &one, [w, h]), read_texture(&gpu, &scene, [w, h]), read_texture(&gpu, &glow, small));
+        let at = |img: &[u8], w: u32, x: u32, y: u32, k: u32| f32::from(img[((y * w + x) * 4 + k) as usize]) / 255.0;
+        // The blue is as strong as the alpha, so one step of rounding either way is fine.
+        assert!(glow.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3].saturating_add(1))), "not premultiplied");
+        for (x, y) in [(240, 160), (240, 100), (180, 160), (10, 10), (60, 40)] {
+            let a = at(&glow, small[0], x / 4, y / 4, 3);
+            for k in 0..3 {
+                let layered = (at(&glow, small[0], x / 4, y / 4, k) + at(&scene, w, x, y, k) * (1.0 - a)).min(1.0);
+                let want = at(&one, w, x, y, k);
+                assert!((layered - want).abs() < 0.07, "({x}, {y}) channel {k}: {layered} against {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn huge_displays_fit_the_gpu() {
+        assert_eq!(fit_texture([3024, 1964], 16384), ([3024, 1964], 1.0));
+        assert_eq!(fit_texture([10240, 2880], 16384), ([10240, 2880], 1.0));
+        assert_eq!(fit_texture([10240, 2880], 8192), ([8192, 2304], 0.8));
+        assert_eq!(fit_texture([0, 40000], 8192).0, [1, 8192]);
+        let Some(gpu) = Gpu::headless() else { return };
+        // Wider than wgpu's default limit, when this GPU can.
+        let w = 10240.min(gpu.adapter.limits().max_texture_dimension_2d);
+        let rgba = render_rgba(&gpu, [w, 16], 2.0, &SceneStyle::default(), &SceneData::default(), 1.0);
+        assert_eq!(rgba.len(), w as usize * 16 * 4);
+    }
+
+    #[test]
+    fn png_says_its_colour_space_and_size() {
+        let path = std::env::temp_dir().join(format!("vw-render-tag-{}.png", std::process::id()));
+        write_png(&path, [2, 1], 2.0, &[10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().unwrap();
+        let info = reader.info();
+        assert_eq!(info.srgb, Some(png::SrgbRenderingIntent::Perceptual));
+        let dims = info.pixel_dims.unwrap();
+        assert_eq!((dims.xppu, dims.yppu, dims.unit), (5669, 5669, png::Unit::Meter));
+    }
 }

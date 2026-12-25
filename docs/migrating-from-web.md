@@ -21,7 +21,7 @@ Custom presets saved in its settings page are in `custom-presets.json` in the sa
 
 1. Install and open Notes Backdrop (see the [README](../README.md#install)). If it asks for a
    folder on first run, you can cancel; the import sets it.
-2. In the menu bar, click the graph icon and choose **Import Web Version Settings…**.
+2. In the menu bar, click the icon of three linked dots and choose **Import Web Version Settings…**.
 3. Pick the old config file. If you already have settings, the app asks before replacing
    them.
 
@@ -32,17 +32,20 @@ What happens:
 - `port`, `refreshMs`, `renderer` and `fastHash` are dropped: there is no server or browser
   renderer any more. Any value that is invalid is skipped too; the rest still imports. The
   confirmation lists what was skipped.
-- If the old file has no vault, your current one is kept. If the vault folder no longer
-  exists, the app says so: use **Choose Folder…**.
+- If the old file has no vault, or its folder isn't on this Mac, your current folder is kept.
+- The settings you had are kept as `config.before-import.json`. A file with no settings in it is
+  refused.
 - Presets from the old `custom-presets.json` are added to yours. A preset with a name you
   already have keeps your version.
 - The old files are only read, never changed or moved.
 
-You can also copy the file yourself while the app is quit:
+You can also copy the file yourself while the app is quit. This replaces the settings the app has
+now, so keep a copy of that file if you want it. It works for the download and Homebrew versions;
+in the App Store version use the import, because it also needs your permission for the folder.
 
 ```bash
-mkdir -p ~/Library/Application\ Support/Vault\ Wallpaper
-cp /path/to/old/config.json ~/Library/Application\ Support/Vault\ Wallpaper/config.json
+mkdir -p ~/Library/Application\ Support/Notes\ Backdrop
+cp /path/to/old/config.json ~/Library/Application\ Support/Notes\ Backdrop/config.json
 ```
 
 ## 3. Stop the web version
@@ -52,22 +55,22 @@ If you started it at login with a LaunchAgent or a login item, remove that too.
 
 ## Themes: what maps to what
 
-The web version had 16 themes drawn with Canvas2D. The native app has its own themes,
-designed to stay still and cost almost nothing (see `docs/plan.md`). Your `theme` value is
-kept, so nothing is lost if a web theme is ported later.
+Besides its default look, the web version has 16 themes. The Mac app has four looks of its own
+instead, and draws nothing while nothing changes. Your `theme` value is kept, so nothing is lost if
+a web theme is added later.
 
 | Web theme (`theme`) | In Notes Backdrop 1.0 beta |
 |---|---|
-| `default` and its presets | **Default**, the same renderer and presets |
+| `default` and its presets | **Default** (Breathing Glow in Settings), with the same presets |
 | `celestial` | Drawn with **Default** for now. **Night Sky** is the native star chart: switch to it in Settings. |
 | `aurora` | Drawn with **Default** for now. **Aurora Lite** is the native version. |
 | `wash`, `sketch` | Drawn with **Default** for now. **Ink & Paper** is the closest native look. |
-| `synapse`, `mycelium` | Drawn with **Default** for now. A native Pulse theme (edit-driven flashes) is in progress. |
+| `synapse`, `mycelium` | Drawn with **Default** for now. **Pulse** is the native version: light runs along the links from a note you save. |
 | `bauhaus`, `led`, `metro`, `phosphor`, `pixel`, `riso`, `stained-glass`, `stitch`, `survey`, `territories` | Drawn with **Default** for now; candidates for later native themes. |
 
-The web themes' presets (Phosphor, LED Board, Risograph and so on) are still listed in
-Settings, and they set the theme id plus colours. Natively they currently look like Default
-with those colours.
+The web themes' presets (Phosphor, LED Board, Risograph and so on) aren't listed in Settings,
+because the Mac app can't draw them. A config that names one still loads, and shows Default with
+its colours.
 
 ## Other differences
 
