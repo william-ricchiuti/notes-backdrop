@@ -166,6 +166,12 @@ impl GlowOverlay {
         gpu.queue.present(frame);
     }
 
+    /// Hides the layer: the glow is in the scene picture itself.
+    pub fn hide(&mut self) {
+        self.layer.setHidden(true);
+        self.set_breathing(None);
+    }
+
     /// Keeps the layer's frame matched to its host after a resize.
     pub fn fit(&self, window: &NSWindow) {
         if let Some(host) = window.contentView().and_then(|v| v.layer()) {

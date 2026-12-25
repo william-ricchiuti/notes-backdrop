@@ -534,7 +534,7 @@ impl WallpaperRenderer {
         self.post(gpu, view, style, 0.0, &self.pipelines.composite);
     }
 
-    /// Draws the glow alone, premultiplied, into a target of [`Self::glow_size`]
+    /// Draws the glow alone, to be blended as `glow + scene * (1 - alpha)`, into a target of [`Self::glow_size`]
     /// pixels. Shown in a layer above the scene, it lets Core Animation do the
     /// breathing.
     pub fn render_glow_overlay(&self, gpu: &Gpu, view: &wgpu::TextureView, style: &SceneStyle) {
@@ -683,6 +683,55 @@ pub fn write_png(path: &Path, size: [u32; 2], scale: f32, rgba: &[u8]) -> std::i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The desktop's breathing picture (scene, glow layer blended over it) against the
+    /// one-pass picture that still wallpapers and exports use.
+    #[test]
+    fn the_breathing_layers_add_up_to_the_composite() {
+        let Some(gpu) = Gpu::headless() else { return };
+        let (w, h) = (480u32, 320u32);
+        let target = |size: [u32; 2]| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let accent = [0.49, 0.36, 1.0];
+        let style = SceneStyle { glow: 1.0, chromatic: 0.0, grain: 0.0, vignette: 0.5, ..SceneStyle::default() };
+        // A white disc (a label's colour) under a strong purple glow, and glow over the corner.
+        let data = SceneData {
+            nodes: vec![NodeInstance { center: [240.0, 160.0], radius: 20.0, color: [1.0; 4] }],
+            glow: vec![
+                NodeInstance { center: [240.0, 160.0], radius: 150.0, color: [accent[0], accent[1], accent[2], 0.7] },
+                NodeInstance { center: [0.0, 0.0], radius: 150.0, color: [accent[0], accent[1], accent[2], 0.7] },
+            ],
+            ..SceneData::default()
+        };
+        let mut r = WallpaperRenderer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm);
+        r.set_scene(&gpu, [w, h], 1.0, &data, &style);
+        let (one, scene) = (target([w, h]), target([w, h]));
+        let small = r.glow_size().unwrap();
+        let glow = target(small);
+        r.composite(&gpu, &one.create_view(&Default::default()), &style, 1.0);
+        r.composite_scene_only(&gpu, &scene.create_view(&Default::default()), &style);
+        r.render_glow_overlay(&gpu, &glow.create_view(&Default::default()), &style);
+        let (one, scene, glow) = (read_texture(&gpu, &one, [w, h]), read_texture(&gpu, &scene, [w, h]), read_texture(&gpu, &glow, small));
+        let at = |img: &[u8], w: u32, x: u32, y: u32, k: u32| f32::from(img[((y * w + x) * 4 + k) as usize]) / 255.0;
+        for (x, y) in [(240, 160), (240, 100), (180, 160), (10, 10), (60, 40)] {
+            let a = at(&glow, small[0], x / 4, y / 4, 3);
+            for k in 0..3 {
+                let layered = (at(&glow, small[0], x / 4, y / 4, k) + at(&scene, w, x, y, k) * (1.0 - a)).min(1.0);
+                let want = at(&one, w, x, y, k);
+                assert!((layered - want).abs() < 0.07, "({x}, {y}) channel {k}: {layered} against {want}");
+            }
+        }
+    }
 
     #[test]
     fn huge_displays_fit_the_gpu() {

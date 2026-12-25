@@ -54,6 +54,12 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
   return c + n / 255.0 * min(c * 255.0, vec3<f32>(1.0));
 }
 
+// Darkening toward the corners: 1 in the middle.
+fn vignette(uv: vec2<f32>) -> f32 {
+  let d = length((uv - 0.5) * vec2<f32>(comp.size.x / comp.size.y, 1.0));
+  return 1.0 - comp.vignette * smoothstep(0.35, 0.95, d);
+}
+
 @fragment fn composite_fs(in: BgOut) -> @location(0) vec4<f32> {
   var c = textureSample(scene_tex, smp, in.uv).rgb;
   if (comp.glow > 0.0) {
@@ -70,10 +76,7 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
     // Screen-style add: bright where glow is, never past white.
     c = 1.0 - (1.0 - c) * (1.0 - clamp(g * comp.glow, vec3<f32>(0.0), vec3<f32>(1.0)));
   }
-  if (comp.vignette > 0.0) {
-    let d = length((in.uv - 0.5) * vec2<f32>(comp.size.x / comp.size.y, 1.0));
-    c *= 1.0 - comp.vignette * smoothstep(0.35, 0.95, d);
-  }
+  c *= vignette(in.uv);
   if (comp.grain > 0.0) {
     // Static grain: the same pattern every frame, so it never forces redraws.
     c += (hash(floor(in.uv * comp.size)) - 0.5) * comp.grain * 0.06;
@@ -84,9 +87,12 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
   return vec4<f32>(c, 1.0);
 }
 
-// Glow alone, premultiplied, for a separate overlay layer that Core Animation fades
-// up and down (breathing without the app drawing a single frame). "Over" with
-// alpha = brightest channel approximates the screen blend of `composite_fs`.
+// Glow alone, for a separate overlay layer that Core Animation fades up and down
+// (breathing without the app drawing a single frame). The layer is blended as
+// `glow + scene * (1 - alpha)`, stopping at white. With alpha = the darkest channel
+// that matches the screen blend of `composite_fs` over both the dark background and
+// white text; with the brightest channel a white label under a purple glow would turn
+// purple.
 @fragment fn glow_overlay_fs(in: BgOut) -> @location(0) vec4<f32> {
   var g: vec3<f32>;
   if (comp.chroma > 0.0) {
@@ -98,6 +104,8 @@ fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
   } else {
     g = textureSample(glow_tex, smp, in.uv).rgb;
   }
-  let c = clamp(dither(g * comp.glow, floor(in.pos.xy)), vec3<f32>(0.0), vec3<f32>(1.0));
-  return vec4<f32>(c, max(c.r, max(c.g, c.b)));
+  let c = clamp(g * comp.glow, vec3<f32>(0.0), vec3<f32>(1.0));
+  // The scene under it has its vignette already; this is the glow's share.
+  let shade = vignette(in.uv);
+  return vec4<f32>(dither(c * shade, floor(in.pos.xy)), min(c.r, min(c.g, c.b)));
 }

@@ -1107,12 +1107,19 @@ impl App {
             Output::Frame(f) => f.texture.create_view(&Default::default()),
         };
         match &mut s.overlay {
-            Some(o) => {
+            // Only a look that breathes needs its glow apart. (By the style, not by
+            // whether it breathes right now: a pause must not need a redraw.)
+            Some(o) if style.animates() => {
                 s.renderer.composite_scene_only(gpu, &view, style);
                 o.draw(gpu, &s.renderer, style);
                 o.set_breathing(breathing);
             }
-            None => s.renderer.composite(gpu, &view, style, 1.0),
+            overlay => {
+                s.renderer.composite(gpu, &view, style, 1.0);
+                if let Some(o) = overlay {
+                    o.hide();
+                }
+            }
         }
         drop(view);
         match target {
