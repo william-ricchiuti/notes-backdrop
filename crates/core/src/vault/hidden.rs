@@ -11,7 +11,7 @@ use super::formats::page_names;
 use super::graph::Graph;
 use super::guard::{Guard, is_dataless};
 use super::kind::{SourceKind, note_stem};
-use super::scan::{fold, is_ignored, relative};
+use super::scan::{IgnoreList, fold, relative};
 
 /// Every name a link can reach a hidden note by: each ending of its path ("sam",
 /// "letters/sam", "private/letters/sam"), folded, with and without the extension.
@@ -71,10 +71,10 @@ impl HiddenNames {
     }
 
     /// Whether an unresolved link called `target` names a hidden note.
-    fn hides(&self, root: &Path, target: &str, patterns: &[String]) -> bool {
+    fn hides(&self, root: &Path, target: &str, ignore: &IgnoreList) -> bool {
         let target = target.trim_start_matches(['.', '/']);
         // A path into an ignored folder names something hidden even when no note is there.
-        self.endings.contains(&fold(target)) || (target.contains('/') && is_ignored(root, &root.join(target), patterns))
+        self.endings.contains(&fold(target)) || (target.contains('/') && ignore.hides(root, &root.join(target)))
     }
 
     /// Takes the unresolved links that name a hidden note out of `graph`.
@@ -82,8 +82,9 @@ impl HiddenNames {
         if patterns.is_empty() {
             return;
         }
+        let ignore = IgnoreList::new(root, patterns);
         let hidden: HashSet<String> =
-            graph.nodes.iter().filter(|n| n.ghost && self.hides(root, &n.id, patterns)).map(|n| n.id.clone()).collect();
+            graph.nodes.iter().filter(|n| n.ghost && self.hides(root, &n.id, &ignore)).map(|n| n.id.clone()).collect();
         if !hidden.is_empty() {
             graph.nodes.retain(|n| !(n.ghost && hidden.contains(&n.id)));
             graph.links.retain(|l| !hidden.contains(&l.source) && !hidden.contains(&l.target));

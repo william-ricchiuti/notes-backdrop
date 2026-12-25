@@ -80,23 +80,37 @@ fn ignore_pattern(root: &str, pattern: &str) -> String {
     segs.join("/")
 }
 
-/// True when a pattern equals the relative path, is a prefix folder of it, or equals any
-/// one of its segments; a note also answers to its name without the extension. Paths
-/// outside the vault count as ignored.
-pub fn is_ignored(root: &Path, path: &Path, patterns: &[String]) -> bool {
-    if patterns.is_empty() {
-        return false;
+/// `ignorePaths` for one vault, ready to compare: a walk asks about every file.
+pub(crate) struct IgnoreList(Vec<String>);
+
+impl IgnoreList {
+    pub fn new(root: &Path, patterns: &[String]) -> IgnoreList {
+        let root = root.to_str().unwrap_or("");
+        IgnoreList(patterns.iter().map(|p| ignore_pattern(root, p)).filter(|p| !p.is_empty()).collect())
     }
-    let Some(rel) = relative(root, path) else { return true };
-    let rel = fold(&rel);
-    let stem = note_stem(&rel);
-    let root = root.to_str().unwrap_or("");
-    patterns.iter().map(|p| ignore_pattern(root, p)).filter(|p| !p.is_empty()).any(|p| {
-        rel == p
-            || stem == p
-            || rel.strip_prefix(&p).is_some_and(|rest| rest.starts_with('/'))
-            || (!p.contains('/') && (rel.split('/').any(|seg| seg == p) || stem.rsplit('/').next() == Some(p.as_str())))
-    })
+
+    /// True when a pattern equals the relative path, is a prefix folder of it, or equals
+    /// any one of its segments; a note also answers to its name without the extension.
+    /// Paths outside the vault count as ignored.
+    pub fn hides(&self, root: &Path, path: &Path) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let Some(rel) = relative(root, path) else { return true };
+        let rel = fold(&rel);
+        let stem = note_stem(&rel);
+        self.0.iter().any(|p| {
+            rel == *p
+                || stem == p
+                || rel.strip_prefix(p).is_some_and(|rest| rest.starts_with('/'))
+                || (!p.contains('/') && (rel.split('/').any(|seg| seg == p) || stem.rsplit('/').next() == Some(p.as_str())))
+        })
+    }
+}
+
+/// Whether `ignorePaths` leaves out this path; [`IgnoreList`] for a single question.
+pub fn is_ignored(root: &Path, path: &Path, patterns: &[String]) -> bool {
+    !patterns.is_empty() && IgnoreList::new(root, patterns).hides(root, path)
 }
 
 /// True when any segment of the path below the root starts with ".".
@@ -114,6 +128,7 @@ pub fn is_markdown(path: &Path) -> bool {
 /// All markdown files under `dir` (which is the root or a folder inside it).
 fn collect_markdown_files(root: &Path, dir: &Path, patterns: &[String]) -> Walk {
     let mut walk = Walk::default();
+    let ignore = IgnoreList::new(root, patterns);
     let mut stack = vec![dir.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(read) = fs::read_dir(&dir) else { continue };
@@ -124,7 +139,7 @@ fn collect_markdown_files(root: &Path, dir: &Path, patterns: &[String]) -> Walk 
                 continue;
             }
             let path = entry.path();
-            if is_ignored(root, &path, patterns) {
+            if ignore.hides(root, &path) {
                 walk.ignored.push(path);
                 continue;
             }
@@ -204,6 +219,7 @@ pub fn collect_files(root: &Path, dir: &Path, patterns: &[String], kind: SourceK
         return collect_markdown_files(root, dir, patterns);
     }
     let mut walk = Walk::default();
+    let ignore = IgnoreList::new(root, patterns);
     let mut visited = 0usize;
     let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
     while let Some(dir) = queue.pop_front() {
@@ -222,7 +238,7 @@ pub fn collect_files(root: &Path, dir: &Path, patterns: &[String], kind: SourceK
             if name.starts_with('.') {
                 continue;
             }
-            if is_ignored(root, &path, patterns) {
+            if ignore.hides(root, &path) {
                 walk.ignored.push(path);
                 continue;
             }
