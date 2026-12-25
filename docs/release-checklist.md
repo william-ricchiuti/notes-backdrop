@@ -252,6 +252,10 @@ cd ~/dev/homebrew-tap && brew style Casks/notes-backdrop.rb && git commit -am "n
 
 ### B3. Path 2: one tag, and CI does the rest **[William]**
 
+**The release workflow is turned off on GitHub** (checked 2026-12-25), so pushing a tag builds
+nothing. To use this path, first turn it on: the repo's Actions tab > the release workflow >
+Enable workflow, or `gh workflow enable release.yml`.
+
 ```bash
 packaging/release.sh 1.0.0-beta.2 --bump-only
 git commit -am "chore(release): 1.0.0-beta.2"
@@ -268,8 +272,8 @@ the GitHub Release with the DMG (a pre-release if the version has a `-`; that on
 GitHub's page), replaces `appcast.xml` on the `appcast` release, and opens a cask bump PR in
 the tap. Merge that PR. Watch the run with `gh run watch`.
 
-Build the App Store package on the Mac (`packaging/appstore/build.sh`) and upload it
-as described there.
+Build the App Store package on the Mac (`packaging/appstore/build.sh`) and upload it as
+described in `packaging/appstore/README.md`.
 
 ### B4. Check the published release (anyone, on a Mac)
 
@@ -293,7 +297,7 @@ curl -fsSL https://github.com/william-ricchiuti/notes-backdrop/releases/download
 Then:
 
 - **Smoke test:** install from the DMG to `/Applications`. It appears in the menu bar and not
-  the Dock, and with no config it asks for a vault. Settings… opens, and Export PNG writes
+  the Dock, and with no config it asks for a folder. Settings… opens, and Export PNG writes
   `~/Pictures/Notes Backdrop/`. Start at Login shows up in System Settings > General > Login
   Items.
 - **Homebrew:** `brew update && brew trust --cask william-ricchiuti/tap/notes-backdrop && brew install --cask william-ricchiuti/tap/notes-backdrop`,
@@ -303,9 +307,13 @@ Then:
 
 ### B5. After the release
 
+- If an App Store version went live with it, raise `packaging/appstore/marketing-version` for the
+  next one. Apple refuses a version number that has already been released.
 - Update `docs/plan.md` and the vault project note.
 
 ## Cost of CI
+
+The repository is public, so the first line is the one that applies.
 
 - **Public repo:** macOS runners are free, with no minute limit.
 - **Private repo, GitHub Free:** 2,000 minutes a month, and macOS minutes count 10x, so about

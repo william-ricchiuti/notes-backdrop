@@ -57,7 +57,7 @@ more than Obsidian.
   any folder".
 - Obsidian vaults are read exactly as before; existing configs and layouts are unchanged.
 
-## [1.0.0-beta.1] - unreleased
+## [1.0.0-beta.1] - 2026-11-09 (withdrawn)
 
 The first beta of the native macOS app, a rewrite of the web version
 ([obsidian-live-wallpaper](https://github.com/william-ricchiuti/obsidian-live-wallpaper), now
@@ -67,7 +67,7 @@ The first beta of the native macOS app, a rewrite of the web version
 
 - Your Obsidian vault's graph drawn behind the desktop icons, on every Space and display,
   by the GPU (wgpu on Metal). No Node, local server or wallpaper host.
-- Vault reader with the web version's rules (wikilinks and Markdown links, aliases, tags, ignored paths),
+- Vault reader with the web version's rules (wikilinks, aliases, tags, ignored paths),
   checked against `parser.js` by parity tests. It watches the vault and updates the picture
   when notes change.
 - Layout engine on a background thread (force, rings, timeline, galaxy), with positions
@@ -94,4 +94,3 @@ The first beta of the native macOS app, a rewrite of the web version
 
 [Unreleased]: https://github.com/william-ricchiuti/notes-backdrop/compare/v1.0.0-beta.2...HEAD
 [1.0.0-beta.2]: https://github.com/william-ricchiuti/notes-backdrop/releases/tag/v1.0.0-beta.2
-[1.0.0-beta.1]: https://github.com/william-ricchiuti/notes-backdrop/releases/tag/v1.0.0-beta.1
