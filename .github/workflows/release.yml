@@ -1,7 +1,12 @@
-# Release the direct build when a version tag is pushed: build universal, sign, notarize and
-# staple the app, make, notarize and staple the DMG, make the signed Sparkle appcast
-# (packaging/release.sh), publish the GitHub Release, update the Sparkle feed (appcast.xml
-# on the fixed `appcast` release) and open a cask bump PR in william-ricchiuti/homebrew-tap.
+# Release the direct build when a version tag is pushed. Three jobs:
+#   check    the tag, the Sparkle key, and that CI passed on this commit (Linux, waits for CI)
+#   build    compile the universal app. It runs the dependencies' build scripts and macros, so it
+#            gets no secret, no write access and no saved login.
+#   publish  a fresh machine that compiles nothing: sign, notarize and staple the app, make,
+#            notarize and staple the DMG (packaging/release.sh --prebuilt), publish the GitHub
+#            Release, then the Sparkle feed (appcast.xml on the fixed `appcast` release) and a
+#            cask bump PR in william-ricchiuti/homebrew-tap.
+# "Re-run failed jobs" is safe: publish looks at what is already out and does the rest.
 #
 # Trigger: `git push origin v1.0.0` (the tag must match crates/app/Cargo.toml).
 # Secrets: listed and explained in docs/release-checklist.md ("GitHub Actions secrets").
@@ -16,7 +21,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -36,17 +41,24 @@ defaults:
     shell: bash
 
 jobs:
-  release:
-    runs-on: macos-latest
-    timeout-minutes: 90
-    # Recommended once the repo is public: a "release" environment with required reviewers,
-    # so a pushed tag waits for approval before the signing secrets are used. Create it in
-    # Settings > Environments, then add `environment: release` here (docs/release-checklist.md, A6b).
+  check:
+    name: check the tag and CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      build: ${{ steps.existing.outputs.build }}
+      publish: ${{ steps.existing.outputs.publish }}
     steps:
+      # Full history: ci-green.sh looks at earlier commits.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Full history: build-app.sh uses the commit count as CFBundleVersion.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Version from the tag
         id: version
@@ -72,36 +84,59 @@ jobs:
           echo "Sparkle public key: ${SPARKLE_PUBLIC_ED_KEY:0:8}..."
 
       # Publishing from William's Mac (packaging/release.sh + gh release create) also pushes
-      # the tag. If that release already has the DMG, stop here instead of rebuilding.
+      # the tag. If that release already has the DMG, stop here: the feed is his to publish or to
+      # hold back. "Re-run all jobs" on a finished build goes on, to finish a half-done release.
       - name: Already published?
         id: existing
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.version.outputs.version }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null \
-               | grep -qx "Notes-Backdrop-$V.dmg"; then
-            echo "::notice::release $GITHUB_REF_NAME already has its DMG; nothing to do"
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
+          BUILD=true PUBLISH=true
+          if [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$REPO" --json isDraft,assets \
+               --jq "(.isDraft | not) and any(.assets[]; .name == \"Notes-Backdrop-$V.dmg\")" 2>/dev/null)" == true ]]; then
+            BUILD=false
+            if [[ "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+              PUBLISH=false
+              echo "::notice::release $GITHUB_REF_NAME already has its DMG; nothing to do"
+            fi
           fi
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+      # The tag is usually pushed together with the commit, so CI may only just have started.
+      - name: CI passed on this commit
+        if: steps.existing.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/ci-green.sh --wait 60
+
+  build:
+    name: build (no secrets)
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # Full history: build-app.sh uses the commit count as CFBundleVersion. No shared cache
+      # either: what is signed is built from the lock file, here.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       # Pinned to a commit, so the toolchain has to be named (it isn't taken from the ref).
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch, 2026-11-08
-        if: steps.existing.outputs.published != 'true'
         with:
           toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.existing.outputs.published != 'true'
-
-      # cargo-about for packaging/notices.sh. Installed into ~/.cargo/bin, which rust-cache
-      # saves, so a warm cache skips the build. Pinned: another version may word the notices
+      # cargo-about for packaging/notices.sh. Installed into ~/.cargo/bin in this job,
+      # because it compiles third-party code. Pinned: another version may word the notices
       # differently.
       - name: Install cargo-about
-        if: steps.existing.outputs.published != 'true'
         run: |
           if [[ "$(cargo about --version 2>/dev/null)" != "cargo-about $CARGO_ABOUT_VERSION" ]]; then
             cargo install --locked cargo-about --version "$CARGO_ABOUT_VERSION" --features cli
@@ -112,13 +147,75 @@ jobs:
       # here costs no signing or notarizing. notices.sh runs cargo-about --offline, so fetch
       # every crate in the lock file first (all platforms; a build fetches only macOS's).
       - name: Licence notices are up to date
-        if: steps.existing.outputs.published != 'true'
         run: |
           cargo fetch --locked
           packaging/notices.sh --check
 
+      - name: Build the app
+        env:
+          VW_FEATURES: updater
+        run: packaging/build-app.sh
+
+      # A tar keeps the symlinks in Sparkle.framework and the executable bits.
+      - name: Pack the app
+        run: COPYFILE_DISABLE=1 tar -C dist -cf "$RUNNER_TEMP/app.tar" "Notes Backdrop.app"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-app
+          path: ${{ runner.temp }}/app.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: sign and publish
+    needs: [check, build]
+    if: >-
+      ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.publish == 'true'
+      && (needs.build.result == 'success' || needs.check.outputs.build == 'false') }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    # With required reviewers on this environment, a pushed tag waits for approval before any
+    # secret is used (docs/release-checklist.md, A6b). Without them it doesn't wait.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      V: ${{ needs.check.outputs.version }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Asked again on every try: an earlier one may have published the DMG and then failed. A
+      # DMG on a draft doesn't count, since nobody can download it.
+      - name: What is already out?
+        id: done
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source packaging/sparkle.env
+          source packaging/feed.sh
+          DMG=false FEED=false
+          if [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$REPO" --json isDraft,assets \
+               --jq "(.isDraft | not) and any(.assets[]; .name == \"Notes-Backdrop-$V.dmg\")" 2>/dev/null)" == true ]]; then
+            DMG=true
+          fi
+          if curl -fsSL -o "$RUNNER_TEMP/live.xml" "$SPARKLE_FEED_URL" && vw_feed_has_version "$RUNNER_TEMP/live.xml" "$V"; then FEED=true; fi
+          echo "DMG published: $DMG, in the feed: $FEED"
+          echo "dmg=$DMG" >> "$GITHUB_OUTPUT"
+          echo "feed=$FEED" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: steps.done.outputs.dmg != 'true'
+        with:
+          name: unsigned-app
+          path: ${{ runner.temp }}/unsigned
+
       - name: Import the Developer ID certificate
-        if: steps.existing.outputs.published != 'true'
+        if: steps.done.outputs.dmg != 'true'
         id: keychain
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -151,7 +248,7 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
 
       - name: Write the App Store Connect API key
-        if: steps.existing.outputs.published != 'true'
+        if: steps.done.outputs.dmg != 'true'
         env:
           APPSTORE_CONNECT_API_KEY_P8: ${{ secrets.APPSTORE_CONNECT_API_KEY_P8 }}
         run: |
@@ -162,60 +259,80 @@ jobs:
           printf '%s\n' "$APPSTORE_CONNECT_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
           chmod 600 "$RUNNER_TEMP/AuthKey.p8"
 
-      # release.sh starts the appcast from the published feed (gh release download appcast),
-      # which needs GH_TOKEN while the repo is private.
-      - name: Build, sign, notarize app and DMG, appcast
-        if: steps.existing.outputs.published != 'true'
+      # check asked about CI already; this job's token can't.
+      - name: Sign and notarize the app and the DMG
+        if: steps.done.outputs.dmg != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VW_SIGN_IDENTITY: ${{ steps.keychain.outputs.identity }}
           VW_NOTARY_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
           VW_NOTARY_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
           VW_NOTARY_ISSUER: ${{ secrets.APPSTORE_CONNECT_ISSUER_ID }}
-          VW_SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-          V: ${{ steps.version.outputs.version }}
-        run: packaging/release.sh "$V" --no-appstore 2>&1 | tee "$RUNNER_TEMP/release.log"
+        run: |
+          mkdir -p dist
+          tar -C dist -xf "$RUNNER_TEMP/unsigned/app.tar"
+          packaging/release.sh "$V" --prebuilt --no-appcast --no-appstore --no-ci-check
+
+      - name: Remove the keychain and key
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/release.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          fi
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Create the GitHub Release
-        if: steps.existing.outputs.published != 'true'
+        if: steps.done.outputs.dmg != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          V: ${{ steps.version.outputs.version }}
-          PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
-          FLAGS=()
-          [[ "$PRERELEASE" == "true" ]] && FLAGS+=(--prerelease)
-          if gh release view "$GITHUB_REF_NAME" --repo "$REPO" >/dev/null 2>&1; then
-            # A release without the DMG (e.g. a draft made by hand): add the DMG to it.
-            gh release upload "$GITHUB_REF_NAME" "dist/Notes-Backdrop-$V.dmg" \
-              --repo "$REPO" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "dist/Notes-Backdrop-$V.dmg" \
-              --repo "$REPO" --verify-tag \
-              --title "Notes Backdrop $V" \
-              --notes-file "dist/release-notes-$V.md" "${FLAGS[@]}"
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$REPO" --verify-tag --draft \
+              --title "Notes Backdrop $V" --notes-file "dist/release-notes-$V.md"
           fi
+          gh release upload "$GITHUB_REF_NAME" "dist/Notes-Backdrop-$V.dmg" --repo "$REPO" --clobber
+          # Files of a draft can't be downloaded, so take a draft (this one, or one made by hand)
+          # out of draft before the feed and the cask point to it.
+          gh release edit "$GITHUB_REF_NAME" --repo "$REPO" --draft=false --prerelease="$PRERELEASE"
+
+      # What users will get: the published file, fetched without a login. The feed signs it and
+      # the cask takes its checksum.
+      - name: Download the published DMG
+        run: |
+          mkdir -p "$RUNNER_TEMP/published"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+            -o "$RUNNER_TEMP/published/Notes-Backdrop-$V.dmg" \
+            "https://github.com/$REPO/releases/download/$GITHUB_REF_NAME/Notes-Backdrop-$V.dmg"
 
       # The feed (SUFeedURL) is appcast.xml on the fixed `appcast` release, so it exists
-      # whether or not this version is a pre-release. Uploaded after the DMG it points to.
+      # whether or not this version is a pre-release. Only this step gets the Sparkle key.
       - name: Publish the Sparkle feed
-        if: steps.existing.outputs.published != 'true'
+        if: steps.done.outputs.feed != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          VW_SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           source packaging/sparkle.env
+          source packaging/feed.sh
+          FEED="$RUNNER_TEMP/appcast.xml" NOTES="$RUNNER_TEMP/notes.md"
+          gh release view "$GITHUB_REF_NAME" --repo "$REPO" --json body --jq .body > "$NOTES"
+          vw_fetch_feed "$REPO" "$SPARKLE_APPCAST_TAG" "$SPARKLE_FEED_URL" "$FEED"
+          packaging/make-appcast.sh "$RUNNER_TEMP/published/Notes-Backdrop-$V.dmg" "$V" --out "$FEED" --notes "$NOTES"
+          read -r ITEMS UNSIGNED < <(vw_feed_count_items "$FEED")
+          if ((ITEMS == 0 || UNSIGNED > 0)); then
+            echo "::error::the feed has $ITEMS items, $UNSIGNED of them unsigned"
+            exit 1
+          fi
           if ! gh release view "$SPARKLE_APPCAST_TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release create "$SPARKLE_APPCAST_TAG" --repo "$REPO" --prerelease --latest=false \
               --target "$GITHUB_SHA" --title "Sparkle update feed" \
               --notes "appcast.xml for Notes Backdrop's automatic updates. Not a release; don't delete it."
           fi
-          gh release upload "$SPARKLE_APPCAST_TAG" dist/appcast.xml --repo "$REPO" --clobber
+          gh release upload "$SPARKLE_APPCAST_TAG" "$FEED" --repo "$REPO" --clobber
 
       - name: Open a cask bump PR in the tap
-        if: steps.existing.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
-          V: ${{ steps.version.outputs.version }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
             echo "::warning::secret TAP_GITHUB_TOKEN is not set; bump the cask by hand (packaging/homebrew/bump-cask.sh)"
@@ -224,8 +341,12 @@ jobs:
           TAP="$RUNNER_TEMP/homebrew-tap"
           gh repo clone "$TAP_REPO" "$TAP" -- --depth 1
           gh auth setup-git
-          packaging/homebrew/bump-cask.sh "$V" "dist/Notes-Backdrop-$V.dmg" "$TAP"
-          cd "$TAP"
+          packaging/homebrew/bump-cask.sh "$V" "$RUNNER_TEMP/published/Notes-Backdrop-$V.dmg" "$TAP"
+          cd "$TAP" || exit 1
+          if [[ -z "$(git status --porcelain)" ]]; then
+            echo "::notice::the cask needs no change for $V"
+            exit 0
+          fi
           BRANCH="notes-backdrop-$V"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -237,11 +358,3 @@ jobs:
             --title "notes-backdrop $V" \
             --body "Bumps the cask to [v$V](https://github.com/$REPO/releases/tag/v$V). Opened by the notes-backdrop release workflow." \
             || echo "::notice::a PR for $BRANCH already exists"
-
-      - name: Remove the keychain and key
-        if: always()
-        run: |
-          if [[ -f "$RUNNER_TEMP/release.keychain-db" ]]; then
-            security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
-          fi
-          rm -f "$RUNNER_TEMP/AuthKey.p8"
