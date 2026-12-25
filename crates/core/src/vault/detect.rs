@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::formats::{count_links, read_note};
-use super::guard::{Guard, is_dataless};
+use super::guard::{Guard, is_dataless, real_home};
 use super::kind::{SourceKind, is_note_name};
 
 /// What detection decided, and why (for the log and the settings page).
@@ -34,8 +34,7 @@ pub fn detect(root: &Path) -> Detection {
     if root.join(".foam").is_dir() {
         return found(SourceKind::Notes, "found .foam");
     }
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
-    if let Some(vault) = obsidian_parent(root, home.as_deref()) {
+    if let Some(vault) = obsidian_parent(root, real_home().as_deref()) {
         let name = vault.file_name().map_or_else(|| vault.display().to_string(), |n| n.to_string_lossy().into_owned());
         return Detection { kind: SourceKind::Obsidian, reason: format!("inside the Obsidian vault “{name}”") };
     }

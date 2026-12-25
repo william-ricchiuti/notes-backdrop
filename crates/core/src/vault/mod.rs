@@ -22,7 +22,7 @@ pub use detect::{Detection, detect};
 pub use folder::file_type;
 pub use formats::NoteExtra;
 pub use graph::{Graph, GraphOptions, Link, Node, materialize, size_weight};
-pub use guard::{Guard, MAX_FILES};
+pub use guard::{Guard, MAX_FILES, real_home};
 pub use kind::SourceKind;
 pub use parse::{extract_tags, extract_wikilinks, note_excerpt};
 pub use sample::sample_graph;

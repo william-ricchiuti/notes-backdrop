@@ -14,7 +14,7 @@ use rayon::prelude::*;
 use unicode_normalization::UnicodeNormalization;
 
 use super::formats::NoteExtra;
-use super::guard::{Guard, is_dataless};
+use super::guard::{Guard, is_dataless, real_home};
 use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks};
 
@@ -52,7 +52,12 @@ pub fn fold(s: &str) -> String {
 /// written: "Private/", "/Private", "./Private", "Private/*", another case, or the full
 /// path. Empty when nothing is left to compare.
 fn ignore_pattern(root: &str, pattern: &str) -> String {
-    let p = fold(pattern.trim());
+    let p = pattern.trim();
+    // "~/Notes/Private": the full path as people shorten it.
+    let p = match p.strip_prefix("~/").zip(real_home()) {
+        Some((rest, home)) => fold(&home.join(rest).to_string_lossy()),
+        None => fold(p),
+    };
     let root = fold(root.trim_end_matches('/'));
     let p = match p.strip_prefix(&root) {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => rest,
@@ -276,6 +281,8 @@ mod tests {
         for p in ["", " ", "/", "./", "*", "**", "/v/My Vault", "/v/My Vault/"] {
             assert!(!hides(p, "Private/Diary.md"), "{p:?}");
         }
+        let vault = real_home().unwrap().join("Notes");
+        assert!(is_ignored(&vault, &vault.join("Private/x.md"), &["~/Notes/Private".to_string()]));
         assert!(is_ignored(root, Path::new("/elsewhere/x.md"), &["Private".to_string()]));
         assert!(!is_ignored(root, Path::new("/elsewhere/x.md"), &[]));
     }

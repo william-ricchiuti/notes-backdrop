@@ -36,6 +36,30 @@ const VENDOR_MARKERS: &[&str] = &["go.mod", "composer.json", "Gemfile"];
 /// the cloud; reading it would start a download.
 const SF_DATALESS: u32 = 0x4000_0000;
 
+/// The user's home folder as the system knows it. `$HOME` is not enough: in the App Store
+/// build it points at the app's own container. It is only the fallback.
+pub fn real_home() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut buf = vec![0 as libc::c_char; 16 * 1024];
+        // SAFETY: a zeroed passwd is valid to pass in, every pointer outlives the call, and
+        // pw_dir is only read when the call reports an entry, while buf is still alive.
+        let dir = unsafe {
+            let mut entry: libc::passwd = std::mem::zeroed();
+            let mut found: *mut libc::passwd = std::ptr::null_mut();
+            let err = libc::getpwuid_r(libc::getuid(), &mut entry, buf.as_mut_ptr(), buf.len(), &mut found);
+            (err == 0 && !found.is_null() && !entry.pw_dir.is_null()).then(|| {
+                PathBuf::from(std::ffi::OsStr::from_bytes(std::ffi::CStr::from_ptr(entry.pw_dir).to_bytes()))
+            })
+        };
+        if let Some(dir) = dir.filter(|d| d.is_absolute()) {
+            return Some(dir);
+        }
+    }
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+}
+
 #[derive(Debug, Clone)]
 pub struct Guard {
     /// The user's home folder, to skip `~/Library`.
@@ -46,7 +70,7 @@ pub struct Guard {
 
 impl Default for Guard {
     fn default() -> Self {
-        let library = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join("Library"));
+        let library = real_home().map(|h| h.join("Library"));
         Guard { library, max_files: MAX_FILES, max_visited: MAX_VISITED }
     }
 }
@@ -102,6 +126,28 @@ mod tests {
         assert!(!g.skip_dir(root, "vendor", &root.join("vendor")));
         std::fs::write(root.join("go.mod"), "module x").unwrap();
         assert!(g.skip_dir(root, "vendor", &root.join("vendor")));
+    }
+
+    #[test]
+    fn library_is_in_the_real_home() {
+        let home = real_home().unwrap();
+        assert!(home.is_absolute());
+        let g = Guard::default();
+        assert!(g.skip_dir(&home, "Library", &home.join("Library")));
+        // The sandbox changes HOME, not the answer (checked without touching this process).
+        let me = std::env::current_exe().unwrap();
+        if std::env::var_os("VW_TEST_HOME").is_some() {
+            assert_ne!(Some(home), std::env::var_os("HOME").map(PathBuf::from));
+            return;
+        }
+        let status = std::process::Command::new(me)
+            .args(["--exact", "vault::guard::tests::library_is_in_the_real_home"])
+            .env("VW_TEST_HOME", "1")
+            .env("HOME", "/container/Data")
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     #[test]
