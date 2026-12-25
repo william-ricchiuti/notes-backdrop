@@ -309,6 +309,22 @@ pub fn build_scene(
     data
 }
 
+/// About how wide a character is drawn, in font sizes. Slightly generous for Latin,
+/// so labels never touch.
+fn char_em(c: char) -> f32 {
+    match u32::from(c) {
+        // Combining marks, joiners, variation selectors, emoji skin tones: no width of their own.
+        0x0300..=0x036F | 0x200B..=0x200F | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF => 0.0,
+        // East Asian wide and full-width forms.
+        0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 => 1.0,
+        0x20000..=0x3FFFD => 1.0,
+        // Emoji and pictographs are drawn a little wider still.
+        0x2600..=0x27BF | 0x1F000..=0x1FAFF => 1.25,
+        _ if c.is_uppercase() => 0.7,
+        _ => 0.55,
+    }
+}
+
 /// The web version's drawLabels: candidates in order, skipping any off-screen or
 /// overlapping an earlier label, until `label_count` are placed. Text sits 16 pt
 /// below the note's centre plus its radius (times `dot_scale`, as the dot is drawn).
@@ -343,7 +359,7 @@ pub(crate) fn place_labels(
         let r = look.node_radius.get(i).copied().unwrap_or(2.0) * dot_scale;
         let font = (11.0 + pick.importance * 5.0).max(10.0);
         // Width estimate for overlap tests; the text renderer measures exactly.
-        let w = pick.text.chars().count() as f32 * font * 0.55;
+        let w = pick.text.chars().map(char_em).sum::<f32>() * font;
         let (x, y) = (screen[i][0], screen[i][1] + r + 16.0);
         let rect = [x - w / 2.0 - 8.0, y - font / 2.0 - 5.0, x + w / 2.0 + 8.0, y + font / 2.0 + 5.0];
         let off = rect[0] < 10.0 || rect[1] < 10.0 || rect[2] > size[0] - 10.0 || rect[3] > size[1] - 10.0;
@@ -461,6 +477,24 @@ mod tests {
         assert!(data.nodes.iter().all(|d| d.radius >= MIN_DOT * 0.7));
         // The glow shrinks and fades with them.
         assert!(data.glow[0].radius < 6.0 && data.glow[0].color[3] < 0.05);
+    }
+
+    /// Labels drawn for two notes 200 pt apart, both titled `text`.
+    fn placed(text: &str) -> usize {
+        let pick = |node| crate::LabelPick { node, text: text.into(), importance: 0.5 };
+        let look = Look { node_radius: vec![4.0; 2], node_color: vec![[1.0; 4]; 2], labels: vec![pick(0), pick(1)], label_count: 5, ..Look::default() };
+        place_labels(&look, &[[400.0, 300.0], [600.0, 300.0]], 2, [1000.0, 600.0], &SceneStyle::default(), 1.0, false, &|_| 0.0).len()
+    }
+
+    #[test]
+    fn wide_scripts_do_not_overlap() {
+        assert_eq!(placed("twenty small letters"), 2);
+        // The same number of characters, but about twice as wide on screen.
+        assert_eq!(placed("\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30CE}\u{30FC}\u{30C8}\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30CE}\u{30FC}\u{30C8}\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30CE}\u{30FC}"), 1);
+        assert_eq!(placed("ALL CAPITALS TITLE HERE"), 1);
+        // An accent written as its own character adds no width.
+        assert_eq!(char_em('\u{301}'), 0.0);
+        assert!(char_em('\u{1F680}') > 1.0);
     }
 
     #[test]
