@@ -2,8 +2,8 @@
 //!
 //! Same rules as the web version's `collectMarkdownFiles` / `parseMarkdownEntry`: names
 //! starting with "." are skipped at every level, `ignorePaths` entries match a whole
-//! relative path, a path prefix, or any single folder name, only files ending in exactly
-//! ".md" count, and symlinks are not followed (Node's `Dirent` reports them as neither
+//! relative path, a path prefix, or any single folder name (in any case, and however the
+//! slashes are written), only files ending in exactly ".md" count, and symlinks are not followed (Node's `Dirent` reports them as neither
 //! file nor directory).
 
 use std::fs;
@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use rayon::prelude::*;
+use unicode_normalization::UnicodeNormalization;
 
 use super::formats::NoteExtra;
 use super::guard::{Guard, is_dataless};
-use super::kind::SourceKind;
+use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks};
 
 /// One parsed note.
@@ -41,16 +42,48 @@ pub(crate) fn relative(root: &Path, path: &Path) -> Option<String> {
     if rel.is_empty() { None } else { Some(rel.to_string()) }
 }
 
-/// `isIgnoredPath`: true when a pattern equals the relative path, is a prefix folder of
-/// it, or equals any one of its segments. Paths outside the vault count as ignored.
+/// The form names are compared in: composed accents, lower case. macOS may store "é" as
+/// "e" plus an accent while a typed one is a single character, and its disks ignore case.
+pub fn fold(s: &str) -> String {
+    if s.is_ascii() { s.to_ascii_lowercase() } else { s.nfc().collect::<String>().to_lowercase() }
+}
+
+/// An `ignorePaths` entry in the form paths are compared in, however the folder was
+/// written: "Private/", "/Private", "./Private", "Private/*", another case, or the full
+/// path. Empty when nothing is left to compare.
+fn ignore_pattern(root: &str, pattern: &str) -> String {
+    let p = fold(pattern.trim());
+    let root = fold(root.trim_end_matches('/'));
+    let p = match p.strip_prefix(&root) {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest,
+        _ => &p,
+    };
+    let mut segs: Vec<&str> = p.split('/').filter(|s| !matches!(*s, "" | ".")).collect();
+    while matches!(segs.last(), Some(&("*" | "**"))) {
+        segs.pop();
+    }
+    while segs.first() == Some(&"**") {
+        segs.remove(0);
+    }
+    segs.join("/")
+}
+
+/// True when a pattern equals the relative path, is a prefix folder of it, or equals any
+/// one of its segments; a note also answers to its name without the extension. Paths
+/// outside the vault count as ignored.
 pub fn is_ignored(root: &Path, path: &Path, patterns: &[String]) -> bool {
     if patterns.is_empty() {
         return false;
     }
     let Some(rel) = relative(root, path) else { return true };
-    let sep = std::path::MAIN_SEPARATOR;
-    patterns.iter().any(|p| {
-        rel == *p || rel.starts_with(&format!("{p}{sep}")) || rel.split(sep).any(|seg| seg == p)
+    let rel = fold(&rel);
+    let stem = note_stem(&rel);
+    let root = root.to_str().unwrap_or("");
+    patterns.iter().map(|p| ignore_pattern(root, p)).filter(|p| !p.is_empty()).any(|p| {
+        rel == p
+            || stem == p
+            || rel.strip_prefix(&p).is_some_and(|rest| rest.starts_with('/'))
+            || (!p.contains('/') && (rel.split('/').any(|seg| seg == p) || stem.rsplit('/').next() == Some(p.as_str())))
     })
 }
 
@@ -207,4 +240,61 @@ pub fn guard_skips(root: &Path, path: &Path, guard: &Guard) -> bool {
         parent = here;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignored_however_it_is_written() {
+        let root = Path::new("/v/My Vault");
+        let hides = |pattern: &str, rel: &str| is_ignored(root, &root.join(rel), &[pattern.to_string()]);
+        for p in [
+            "Private", "Private/", "/Private", "/Private/", "./Private", "private", "PRIVATE/", "Private/*", "Private/**",
+            "**/Private", " Private ", "Private//", "/v/My Vault/Private", "/v/My Vault/Private/", "/V/my vault/private",
+            "Private/Diary", "Private/Diary.md", "private/diary", "Diary", "Diary.md",
+        ] {
+            assert!(hides(p, "Private/Diary.md"), "{p}");
+            assert!(!hides(p, "Public/Other.md"), "{p}");
+        }
+        // A folder name counts at any depth, a path only from the root.
+        assert!(hides("Private/", "Work/Private/x.md"));
+        assert!(!hides("Private/x", "Work/Private/x.md"));
+        // Part of a name is not the name.
+        assert!(!hides("Private", "Private notes/x.md") && !hides("Private/Di", "Private/Diary.md"));
+        // Composed or decomposed accents.
+        assert!(hides("Caf\u{e9}", "Cafe\u{301}/x.md") && hides("Cafe\u{301}/", "CAF\u{c9}/x.md"));
+        // Nothing left to compare hides nothing.
+        for p in ["", " ", "/", "./", "*", "**", "/v/My Vault", "/v/My Vault/"] {
+            assert!(!hides(p, "Private/Diary.md"), "{p:?}");
+        }
+        assert!(is_ignored(root, Path::new("/elsewhere/x.md"), &["Private".to_string()]));
+        assert!(!is_ignored(root, Path::new("/elsewhere/x.md"), &[]));
+    }
+
+    #[test]
+    fn hidden_segments() {
+        let root = Path::new("/v");
+        assert!(has_hidden_segment(root, Path::new("/v/.git/x.md")) && has_hidden_segment(root, Path::new("/v/a/.x.md")));
+        assert!(!has_hidden_segment(root, Path::new("/v/a/x.y.md")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_not_followed() {
+        let d = tempfile::tempdir().unwrap();
+        let (root, outside) = (d.path().join("vault"), d.path().join("outside"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(root.join("a.md"), "x").unwrap();
+        fs::write(outside.join("b.md"), "x").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("folder")).unwrap();
+        std::os::unix::fs::symlink(outside.join("b.md"), root.join("b.md")).unwrap();
+        std::os::unix::fs::symlink(&root, root.join("loop")).unwrap();
+        for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+            let walk = collect_files(&root, &root, &[], kind, &Guard::default(), 0);
+            assert_eq!(walk.files, [root.join("a.md")], "{kind:?}");
+        }
+    }
 }
