@@ -32,6 +32,13 @@ fn hash2(p: vec2<f32>) -> f32 {
   return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
 }
 
+// One 8-bit level of static noise, so a dark gradient that spans only a few levels
+// doesn't show as rings. Pure black stays black.
+fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
+  let n = hash2(px) - hash2(px + vec2<f32>(17.3, 5.9));
+  return c + n / 255.0 * min(c * 255.0, vec3<f32>(1.0));
+}
+
 // Smooth value noise in 0..1 (bilinear between hashed lattice points).
 fn vnoise(p: vec2<f32>) -> f32 {
   let i = floor(p);
@@ -83,7 +90,7 @@ fn starfield(pt: vec2<f32>) -> f32 {
     c += vec3<f32>(starfield(in.uv * u.size));
   }
   c *= base / max(u.background.rgb, vec3<f32>(1e-4));
-  return vec4<f32>(c, 1.0);
+  return vec4<f32>(dither(c, floor(in.pos.xy)), 1.0);
 }
 
 // ---- links ----

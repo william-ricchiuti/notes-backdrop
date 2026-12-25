@@ -47,6 +47,13 @@ fn hash(p: vec2<f32>) -> f32 {
   return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453);
 }
 
+// As in shader.wgsl: hides the 8-bit steps of the glow and vignette. Static, so it
+// never forces redraws.
+fn dither(c: vec3<f32>, px: vec2<f32>) -> vec3<f32> {
+  let n = hash(px + vec2<f32>(3.7, 11.1)) - hash(px + vec2<f32>(29.3, 7.9));
+  return c + n / 255.0 * min(c * 255.0, vec3<f32>(1.0));
+}
+
 @fragment fn composite_fs(in: BgOut) -> @location(0) vec4<f32> {
   var c = textureSample(scene_tex, smp, in.uv).rgb;
   if (comp.glow > 0.0) {
@@ -71,6 +78,9 @@ fn hash(p: vec2<f32>) -> f32 {
     // Static grain: the same pattern every frame, so it never forces redraws.
     c += (hash(floor(in.uv * comp.size)) - 0.5) * comp.grain * 0.06;
   }
+  if (comp.glow > 0.0 || comp.vignette > 0.0) {
+    c = dither(c, floor(in.pos.xy));
+  }
   return vec4<f32>(c, 1.0);
 }
 
@@ -88,6 +98,6 @@ fn hash(p: vec2<f32>) -> f32 {
   } else {
     g = textureSample(glow_tex, smp, in.uv).rgb;
   }
-  let c = clamp(g * comp.glow, vec3<f32>(0.0), vec3<f32>(1.0));
+  let c = clamp(dither(g * comp.glow, floor(in.pos.xy)), vec3<f32>(0.0), vec3<f32>(1.0));
   return vec4<f32>(c, max(c.r, max(c.g, c.b)));
 }
