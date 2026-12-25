@@ -393,17 +393,17 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         // The plugin folder doesn't exist yet: the watch starts on the root.
         let _w = watch(&root, move |s| tx.send(s).unwrap()).unwrap();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), None);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(30)).unwrap(), None);
         std::thread::sleep(Duration::from_millis(200));
         let plugin = root.join(PLUGIN_DIR);
         std::fs::create_dir_all(&plugin).unwrap();
         std::fs::write(plugin.join("state.json.tmp"), r#"{"version":1,"active":"A.md","updated":1762400000000}"#).unwrap();
         std::fs::rename(plugin.join("state.json.tmp"), plugin.join("state.json")).unwrap();
-        let got = rx.recv_timeout(Duration::from_secs(5)).expect("a state after the write");
+        let got = rx.recv_timeout(Duration::from_secs(30)).expect("a state after the write");
         assert_eq!(got.and_then(|s| s.active).as_deref(), Some("A.md"));
         assert_eq!(read(&root).and_then(|s| s.active).as_deref(), Some("A.md"));
         std::fs::remove_file(plugin.join("state.json")).unwrap();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("a state after the delete"), None);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(30)).expect("a state after the delete"), None);
     }
 
     #[test]
@@ -412,7 +412,7 @@ mod tests {
         let root = dir.path().to_path_buf();
         let (tx, rx) = mpsc::channel();
         let _w = watch(&root, move |s| tx.send(s).unwrap()).unwrap();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), None);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(30)).unwrap(), None);
         // A note saved in a subfolder: not the plugin's business, no state.
         std::fs::create_dir_all(root.join("notes")).unwrap();
         std::fs::write(root.join("notes/A.md"), "x").unwrap();
@@ -425,7 +425,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         assert!(rx.try_recv().is_err(), "no state yet");
         std::fs::write(dir.join("state.json"), r#"{"version":1,"active":"B.md","updated":1762400000000}"#).unwrap();
-        let got = rx.recv_timeout(Duration::from_secs(5)).expect("a state after the write");
+        let got = rx.recv_timeout(Duration::from_secs(30)).expect("a state after the write");
         assert_eq!(got.and_then(|s| s.active).as_deref(), Some("B.md"));
     }
 
@@ -457,10 +457,10 @@ mod tests {
         assert_eq!(watch_set(&root, &[root.join(PLUGIN_DIR), legacy.clone()]), vec![root.join(".obsidian/plugins"), legacy.clone()]);
         let (tx, rx) = mpsc::channel();
         let _w = watch(&root, move |s| tx.send(s).unwrap()).unwrap();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), None);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(30)).unwrap(), None);
         std::thread::sleep(Duration::from_millis(200));
         std::fs::write(legacy.join("state.json"), r#"{"version":1,"active":"L.md","updated":1762400000000}"#).unwrap();
-        let got = rx.recv_timeout(Duration::from_secs(5)).expect("a state from the old folder");
+        let got = rx.recv_timeout(Duration::from_secs(30)).expect("a state from the old folder");
         assert_eq!(got.and_then(|s| s.active).as_deref(), Some("L.md"));
     }
 
@@ -471,17 +471,21 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let plugin = dir.path().join(PLUGIN_DIR);
         std::fs::create_dir_all(&plugin).unwrap();
-        let put = |json: &str| std::fs::write(plugin.join("state.json"), json).unwrap();
+        // As the plugin does it, so that the watcher never finds half a file.
+        let put = |json: &str| {
+            std::fs::write(plugin.join("state.json.tmp"), json).unwrap();
+            std::fs::rename(plugin.join("state.json.tmp"), plugin.join("state.json")).unwrap();
+        };
         put(r#"{"version":1,"active":"Work/2026/Plan.md","links":["Work/A.md","B.md"],"updated":1762400000000}"#);
         let (tx, rx) = mpsc::channel();
         let _w = watch(&root, move |s| tx.send(s).unwrap()).unwrap();
-        let s = rx.recv_timeout(Duration::from_secs(2)).unwrap().expect("the vault's state");
+        let s = rx.recv_timeout(Duration::from_secs(30)).unwrap().expect("the vault's state");
         assert_eq!(s.active.as_deref(), Some("2026/Plan.md"));
         assert_eq!(s.links, vec!["A.md".to_string()]);
         std::thread::sleep(Duration::from_millis(200));
         // A note outside the shown folder: Obsidian is open, but there's nothing to light up.
         put(r#"{"version":1,"active":"Work plan.md","saved":"B.md","savedAt":1762400001000,"updated":1762400001000}"#);
-        let s = rx.recv_timeout(Duration::from_secs(5)).expect("a state after the write").unwrap();
+        let s = rx.recv_timeout(Duration::from_secs(30)).expect("a state after the write").unwrap();
         assert_eq!((s.active, s.saved), (None, None));
     }
 

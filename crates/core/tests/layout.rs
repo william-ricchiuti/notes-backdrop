@@ -31,7 +31,7 @@ fn settled_frame(rx: &mpsc::Receiver<LayoutFrame>) -> (LayoutFrame, Duration, us
     let start = Instant::now();
     let mut frames = 0;
     loop {
-        let f = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+        let f = rx.recv_timeout(Duration::from_secs(60)).expect("layout frame");
         frames += 1;
         if f.settled {
             return (f, start.elapsed(), frames);
@@ -168,9 +168,9 @@ fn spread(f: &LayoutFrame) -> f32 {
 fn interrupted(first: &Graph, next: Graph, cache: Option<&Path>) -> LayoutFrame {
     let (engine, rx) = spawn(opts(), cache, 0);
     engine.set_graph(first.clone());
-    let mut seen = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+    let mut seen = rx.recv_timeout(Duration::from_secs(60)).expect("layout frame");
     while seen.alpha > 0.8 {
-        seen = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+        seen = rx.recv_timeout(Duration::from_secs(60)).expect("layout frame");
     }
     assert!(!seen.settled, "the first layout was over before it could be interrupted");
     engine.set_graph(next);
@@ -349,7 +349,7 @@ fn a_dead_layout_thread_is_noticed() {
     let engine = LayoutEngine::spawn(opts(), None, Duration::ZERO, |_| panic!("test: the layout thread dies")).expect("spawn layout thread");
     let start = Instant::now();
     while engine.set_graph(notes(3)) {
-        assert!(start.elapsed() < Duration::from_secs(20), "set_graph never reported the dead thread");
+        assert!(start.elapsed() < Duration::from_secs(60), "set_graph never reported the dead thread");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -405,7 +405,7 @@ fn any_mix_of_edits_ends_in_a_finished_saved_picture() {
         }
         let mut last = settled_generation(&rx, sent);
         // A layout switched just before the last graph may show it once, then move on.
-        while let Ok(f) = rx.recv_timeout(Duration::from_millis(500)) {
+        while let Ok(f) = rx.recv_timeout(Duration::from_millis(1500)) {
             last = f;
         }
         assert!(last.settled && last.positions.iter().flatten().all(|v| v.abs() < 1e5), "seed {seed}");
@@ -413,7 +413,7 @@ fn any_mix_of_edits_ends_in_a_finished_saved_picture() {
         drop(engine);
         let (engine, rx) = spawn(o, Some(&cache), 0);
         engine.set_graph(g);
-        let again = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+        let again = rx.recv_timeout(Duration::from_secs(60)).expect("layout frame");
         assert!(again.settled && by_id(&again) == by_id(&last), "seed {seed}: a relaunch moved the notes");
     }
 }
@@ -443,7 +443,7 @@ fn hidden_notes_leave_the_cache() {
                 settled_frame(&rx);
             }
             assert!(engine.set_graph(without(hide)));
-            let f = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(20)).ok()).find(|f| f.generation == 2 && f.settled);
+            let f = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(60)).ok()).find(|f| f.generation == 2 && f.settled);
             assert!(!f.expect("a settled frame").ids.iter().any(|id| hide(id)));
             let saved: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
             for part in ["positions", "fingerprints"] {

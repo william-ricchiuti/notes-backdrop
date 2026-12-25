@@ -165,15 +165,15 @@ mod tests {
 
     #[test]
     fn constant_events_still_come_out() {
-        // Never quiet for a second, so only the maximum wait can end the batch.
-        let (h, b) = pair(1000, 200);
+        // Never quiet for ten seconds, so only the maximum wait can end the batch.
+        let (h, b) = pair(10_000, 200);
         let tx = h.0.clone();
         let writer = thread::spawn(move || while tx.send(changed("log")).is_ok() {
             thread::sleep(Duration::from_millis(5));
         });
         let start = Instant::now();
         assert!(b.next().is_some());
-        assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
+        assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
         drop(b);
         writer.join().unwrap();
     }

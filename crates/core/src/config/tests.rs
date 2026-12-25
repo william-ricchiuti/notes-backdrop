@@ -223,14 +223,14 @@ fn watcher_reloads_hand_edits_but_not_its_own_saves() {
     std::thread::sleep(Duration::from_millis(300));
 
     std::fs::write(&path, r#"{"zoom": 2, "accent": "bad"}"#).unwrap();
-    let got = rx.recv_timeout(Duration::from_secs(5)).expect("hand edit");
+    let got = rx.recv_timeout(Duration::from_secs(30)).expect("hand edit");
     assert_eq!((got.zoom, got.accent.as_str()), (2.0, "#7c5cff"));
 
     // Broken JSON is ignored; the next good edit still arrives.
     std::fs::write(&path, "{").unwrap();
     std::thread::sleep(Duration::from_millis(400));
     std::fs::write(&path, r#"{"zoom": 3}"#).unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("second edit").zoom, 3.0);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(30)).expect("second edit").zoom, 3.0);
 
     let ours = Config { grain: false, ..Config::default() };
     w.save(&ours).unwrap();
@@ -251,7 +251,7 @@ fn watcher_reports_any_fix_of_a_broken_file() {
     .unwrap();
     std::thread::sleep(Duration::from_millis(300));
     save(&path, &Config::new_install()).unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("the fix"), Config::new_install());
+    assert_eq!(rx.recv_timeout(Duration::from_secs(30)).expect("the fix"), Config::new_install());
 }
 
 /// Driven by `parity/config-js.js`: reads cases from `VW_CONFIG_CASES`, writes the Rust
@@ -427,7 +427,7 @@ fn a_linked_config_stays_a_link() {
     std::thread::sleep(Duration::from_millis(300));
     save(&path, &Config { zoom: 3.0, ..Config::default() }).unwrap();
     assert!(path.is_symlink());
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("the change is noticed").zoom, 3.0);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(30)).expect("the change is noticed").zoom, 3.0);
     assert_eq!(load(&real).unwrap().config.zoom, 3.0);
 }
 

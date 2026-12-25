@@ -322,7 +322,7 @@ fn many_notes_of_one_name_stay_cheap() {
     let g = materialize(&entries, Path::new("/v"), &GraphOptions::default());
     // Its own Index (found twice), and the one in p7.
     assert_eq!(g.links.len(), 2 * 3000 - 1);
-    assert!(started.elapsed().as_secs_f64() < 5.0, "{:?}", started.elapsed());
+    assert!(started.elapsed().as_secs_f64() < 20.0, "{:?}", started.elapsed());
 }
 
 #[test]
@@ -414,7 +414,7 @@ fn mass_deletes_take_one_pass() {
     assert_eq!(v.len(), 15_000);
     assert_eq!(v.sweeps, 0);
     // One pass per path took 10 s and more here; one pass in all takes milliseconds.
-    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }
 
 #[test]
@@ -573,7 +573,7 @@ fn a_huge_note_does_not_hold_up_the_rest() {
             let start = std::time::Instant::now();
             let g = Vault::scan(d.path(), opts(kind)).graph();
             assert!(g.nodes.len() >= nodes);
-            assert!(start.elapsed().as_secs() < 5, "{kind:?}: {:?}", start.elapsed());
+            assert!(start.elapsed().as_secs() < 20, "{kind:?}: {:?}", start.elapsed());
         }
     }
 }

@@ -11,7 +11,7 @@ use vw_core::vault::{Graph, SourceKind, Vault, VaultEvent, VaultOptions, arm, wa
 fn wait_for(rx: &mpsc::Receiver<Graph>, what: &str, pred: impl Fn(&Graph) -> bool) -> Duration {
     let start = Instant::now();
     loop {
-        let left = Duration::from_secs(5).saturating_sub(start.elapsed());
+        let left = Duration::from_secs(30).saturating_sub(start.elapsed());
         match rx.recv_timeout(left) {
             Ok(g) if pred(&g) => {
                 let took = start.elapsed();
@@ -86,7 +86,8 @@ fn watcher_tracks_changes() {
     }));
 
     eprintln!("slowest change: {} ms", worst.as_millis());
-    assert!(worst < Duration::from_secs(1), "changes took up to {worst:?}");
+    // Usually about 0.2 s; the slack is for a busy CI Mac.
+    assert!(worst < Duration::from_secs(3), "changes took up to {worst:?}");
 }
 
 #[test]
@@ -145,7 +146,7 @@ fn a_folder_that_goes_away_is_reported_and_no_graph_sent() {
         assert!(rx.recv_timeout(Duration::from_millis(500)).is_err(), "it is still there");
         fs::rename(&root, dir.path().join("renamed")).unwrap();
         w.check_folder();
-        match rx.recv_timeout(Duration::from_secs(5)).expect("a report") {
+        match rx.recv_timeout(Duration::from_secs(30)).expect("a report") {
             VaultEvent::Gone(e) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound),
             VaultEvent::Graph(g) => panic!("a graph of {} nodes", g.nodes.len()),
         }

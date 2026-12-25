@@ -725,7 +725,8 @@ mod tests {
         r.render_glow_overlay(&gpu, &glow.create_view(&Default::default()), &style);
         let (one, scene, glow) = (read_texture(&gpu, &one, [w, h]), read_texture(&gpu, &scene, [w, h]), read_texture(&gpu, &glow, small));
         let at = |img: &[u8], w: u32, x: u32, y: u32, k: u32| f32::from(img[((y * w + x) * 4 + k) as usize]) / 255.0;
-        assert!(glow.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3])), "not premultiplied");
+        // The blue is as strong as the alpha, so one step of rounding either way is fine.
+        assert!(glow.chunks(4).all(|p| p[..3].iter().all(|c| *c <= p[3].saturating_add(1))), "not premultiplied");
         for (x, y) in [(240, 160), (240, 100), (180, 160), (10, 10), (60, 40)] {
             let a = at(&glow, small[0], x / 4, y / 4, 3);
             for k in 0..3 {
