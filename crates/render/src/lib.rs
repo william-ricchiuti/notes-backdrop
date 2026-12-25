@@ -134,6 +134,8 @@ impl Gpu {
             // displays draw at 10,240 and Apple GPUs take 16,384.
             required_limits: wgpu::Limits {
                 max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+                // Saving such a picture reads it back in one buffer (default 256 MB).
+                max_buffer_size: adapter.limits().max_buffer_size,
                 ..Default::default()
             },
             // Keep the driver's memory pools small; a wallpaper renders rarely.
