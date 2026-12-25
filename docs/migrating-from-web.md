@@ -21,7 +21,7 @@ Custom presets saved in its settings page are in `custom-presets.json` in the sa
 
 1. Install and open Notes Backdrop (see the [README](../README.md#install)). If it asks for a
    folder on first run, you can cancel; the import sets it.
-2. In the menu bar, click the graph icon and choose **Import Web Version Settings…**.
+2. In the menu bar, click the icon of three linked dots and choose **Import Web Version Settings…**.
 3. Pick the old config file. If you already have settings, the app asks before replacing
    them.
 
@@ -38,11 +38,13 @@ What happens:
   already have keeps your version.
 - The old files are only read, never changed or moved.
 
-You can also copy the file yourself while the app is quit:
+You can also copy the file yourself while the app is quit. This replaces the settings the app has
+now, so keep a copy of that file if you want it. It works for the download and Homebrew versions;
+in the App Store version use the import, because it also needs your permission for the folder.
 
 ```bash
-mkdir -p ~/Library/Application\ Support/Vault\ Wallpaper
-cp /path/to/old/config.json ~/Library/Application\ Support/Vault\ Wallpaper/config.json
+mkdir -p ~/Library/Application\ Support/Notes\ Backdrop
+cp /path/to/old/config.json ~/Library/Application\ Support/Notes\ Backdrop/config.json
 ```
 
 ## 3. Stop the web version
@@ -58,11 +60,11 @@ kept, so nothing is lost if a web theme is ported later.
 
 | Web theme (`theme`) | In Notes Backdrop 1.0 beta |
 |---|---|
-| `default` and its presets | **Default**, the same renderer and presets |
+| `default` and its presets | **Default** (Breathing Glow in Settings), the same renderer and presets |
 | `celestial` | Drawn with **Default** for now. **Night Sky** is the native star chart: switch to it in Settings. |
 | `aurora` | Drawn with **Default** for now. **Aurora Lite** is the native version. |
 | `wash`, `sketch` | Drawn with **Default** for now. **Ink & Paper** is the closest native look. |
-| `synapse`, `mycelium` | Drawn with **Default** for now. A native Pulse theme (edit-driven flashes) is in progress. |
+| `synapse`, `mycelium` | Drawn with **Default** for now. **Pulse** is the native version: light runs along the links from a note you save. |
 | `bauhaus`, `led`, `metro`, `phosphor`, `pixel`, `riso`, `stained-glass`, `stitch`, `survey`, `territories` | Drawn with **Default** for now; candidates for later native themes. |
 
 The web themes' presets (Phosphor, LED Board, Risograph and so on) are still listed in
