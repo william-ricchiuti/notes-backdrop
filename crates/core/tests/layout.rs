@@ -353,3 +353,67 @@ fn a_dead_layout_thread_is_noticed() {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// Notes added, removed, relinked, retagged and reordered, layouts switched and the app
+/// relaunched, mostly before the run in progress is over: it always ends in a finished,
+/// usable picture of the last graph, which a relaunch shows at once.
+#[test]
+fn any_mix_of_edits_ends_in_a_finished_saved_picture() {
+    for seed in 1..=8u64 {
+        let mut state = seed * 0x9E37_79B9;
+        let mut pick = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % n.max(1) as u64) as usize
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("layout.json");
+        let mut o = opts();
+        let mut g = notes([5, 80, 400][pick(3)]);
+        let (mut engine, mut rx) = spawn(o.clone(), Some(&cache), 0);
+        let mut sent = 0;
+        for step in 0..25 {
+            match pick(7) {
+                0 | 1 => {
+                    let to = g.nodes[pick(g.nodes.len())].id.clone();
+                    (0..=pick(12)).for_each(|k| add_linked(&mut g, &format!("n{step}-{k}"), &to));
+                }
+                2 if g.nodes.len() > 3 => {
+                    let gone = g.nodes.remove(pick(g.nodes.len())).id;
+                    g.links.retain(|l| l.source != gone && l.target != gone);
+                }
+                3 => g.nodes.iter_mut().take(20).for_each(|n| {
+                    n.tag = Some(format!("t{}", pick(4)));
+                    n.weight = Some(pick(500) as f64);
+                    n.mtime = [None, Some(0.0), Some(1.9e12), Some(f64::NAN)][pick(4)];
+                }),
+                4 => {
+                    o.kind = [LayoutKind::Force, LayoutKind::Timeline, LayoutKind::Galaxy][pick(3)];
+                    engine.set_options(o.clone());
+                }
+                5 => g.nodes.reverse(),
+                _ => {
+                    drop(engine);
+                    (engine, rx) = spawn(o.clone(), Some(&cache), 0);
+                    sent = 0;
+                }
+            }
+            engine.set_graph(g.clone());
+            sent += 1;
+            std::thread::sleep(Duration::from_millis([0, 1, 10][pick(3)]));
+        }
+        let mut last = settled_generation(&rx, sent);
+        // A layout switched just before the last graph may show it once, then move on.
+        while let Ok(f) = rx.recv_timeout(Duration::from_millis(500)) {
+            last = f;
+        }
+        assert!(last.settled && last.positions.iter().flatten().all(|v| v.abs() < 1e5), "seed {seed}");
+        assert_eq!(last.ids.len(), g.nodes.len(), "seed {seed}");
+        drop(engine);
+        let (engine, rx) = spawn(o, Some(&cache), 0);
+        engine.set_graph(g);
+        let again = rx.recv_timeout(Duration::from_secs(20)).expect("layout frame");
+        assert!(again.settled && by_id(&again) == by_id(&last), "seed {seed}: a relaunch moved the notes");
+    }
+}
