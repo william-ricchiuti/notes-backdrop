@@ -13,6 +13,7 @@
 
 import { type App, FileSystemAdapter, Plugin, PluginSettingTab, Setting, type TAbstractFile, TFile } from "obsidian";
 import { promises as fs } from "fs";
+import * as os from "os";
 import * as path from "path";
 
 /// Bumped when the file's meaning changes; the app ignores versions it doesn't know.
@@ -50,14 +51,33 @@ interface State {
   updated: number;
 }
 
-/// True when `file` is in one of the `leaveOut` folders: an entry is a folder's name, at
-/// any depth, or its path. The same rule as the app's "Ignored paths", minus the case.
-function isLeftOut(file: string, leaveOut: string[]): boolean {
-  const norm = (s: string) => s.normalize("NFC").toLowerCase();
-  const rel = norm(file);
+/// The form names are compared in: composed accents, no case.
+const fold = (s: string) => s.normalize("NFC").toLowerCase();
+
+/// A `leaveOut` entry in the form paths are compared in, however the folder was written:
+/// "Private/", "/Private", "./Private", "Private/*", "~/Vault/Private" or the full path.
+/// Empty when nothing is left to compare. The app's rule for "Ignored paths" (`ignore_pattern`
+/// in crates/core/src/vault/scan.rs), so that the same line means the same in both.
+function leaveOutPattern(vault: string, entry: string): string {
+  const full = fold(entry.trim().replace(/^~(?=\/)/, os.homedir()));
+  const root = fold(vault).replace(/\/+$/, "");
+  const rest = full === root || full.startsWith(`${root}/`) ? full.slice(root.length) : full;
+  const segs = rest.split("/").filter((s) => s !== "" && s !== ".");
+  while (/^\*\*?$/.test(segs[segs.length - 1] ?? "")) segs.pop();
+  while (segs[0] === "**") segs.shift();
+  return segs.join("/");
+}
+
+/// True when the note `file` (a path in the vault) is left out: an entry is a folder's or
+/// note's name, at any depth, or its path. ".md" may be missing.
+function isLeftOut(vault: string, file: string, leaveOut: string[]): boolean {
+  const rel = fold(file);
+  const stem = rel.replace(/\.md$/, "");
   return leaveOut.some((entry) => {
-    const e = norm(entry);
-    return rel === e || rel.startsWith(`${e}/`) || rel.split("/").includes(e);
+    const p = leaveOutPattern(vault, entry);
+    if (p === "") return false;
+    if (rel === p || stem === p || rel.startsWith(`${p}/`)) return true;
+    return !p.includes("/") && (rel.split("/").includes(p) || stem.split("/").pop() === p);
   });
 }
 
@@ -82,6 +102,9 @@ export default class NotesBackdropPlugin extends Plugin {
   private forget: number | null = null;
   /// Set on unload: nothing is written after it.
   private closed = false;
+  /// Nothing is written before this time: while quitting, Obsidian saves the note you were
+  /// typing in, which would bring the file back.
+  private quietUntil = 0;
   /// Writes and the final delete, one after the other.
   private queue: Promise<void> = Promise.resolve();
 
@@ -94,7 +117,7 @@ export default class NotesBackdropPlugin extends Plugin {
     this.registerEvent(this.app.vault.on("modify", (f) => this.onModify(f)));
     this.registerEvent(this.app.vault.on("rename", () => this.schedule()));
     // Quitting doesn't unload plugins; Obsidian waits for the tasks added here.
-    this.registerEvent(this.app.workspace.on("quit", (tasks) => tasks.add(() => this.remove())));
+    this.registerEvent(this.app.workspace.on("quit", (tasks) => tasks.add(() => this.quit())));
     this.registerInterval(window.setInterval(() => this.heartbeat(), TICK_MS));
     // A file left behind by a crash goes, if sharing has since been turned off.
     if (!this.settings.enabled) void this.remove();
@@ -106,6 +129,11 @@ export default class NotesBackdropPlugin extends Plugin {
     void this.remove();
   }
 
+  private quit(): Promise<void> {
+    this.quietUntil = Date.now() + 10 * 1000;
+    return this.remove();
+  }
+
   async setEnabled(on: boolean) {
     this.settings.enabled = on;
     await this.saveData(this.settings);
@@ -113,11 +141,11 @@ export default class NotesBackdropPlugin extends Plugin {
     else await this.remove();
   }
 
-  /// One folder per line, as typed in the settings.
+  /// One folder per line, kept as typed.
   async setLeaveOut(text: string) {
     this.settings.leaveOut = text
       .split("\n")
-      .map((l) => l.trim().replace(/^\/+|\/+$/g, ""))
+      .map((l) => l.trim())
       .filter((l) => l !== "");
     await this.saveData(this.settings);
     this.schedule();
@@ -156,7 +184,8 @@ export default class NotesBackdropPlugin extends Plugin {
 
   private state(): State {
     const now = Date.now();
-    const shown = (p: string | null) => (p !== null && !isLeftOut(p, this.settings.leaveOut) ? p : null);
+    const vault = this.basePath() ?? "";
+    const shown = (p: string | null) => (p !== null && !isLeftOut(vault, p, this.settings.leaveOut) ? p : null);
     const file = this.app.workspace.getActiveFile();
     const recent = this.savedAt !== null && now - this.savedAt < SAVE_SHOWN_MS;
     const saved = recent ? shown(this.saved) : null;
@@ -169,11 +198,16 @@ export default class NotesBackdropPlugin extends Plugin {
     };
   }
 
+  /// The vault's folder on disk.
+  private basePath(): string | null {
+    const adapter = this.app.vault.adapter;
+    return adapter instanceof FileSystemAdapter ? adapter.getBasePath() : null;
+  }
+
   /// The plugin's own folder on disk.
   private dir(): string | null {
-    const adapter = this.app.vault.adapter;
-    if (!(adapter instanceof FileSystemAdapter) || !this.manifest.dir) return null;
-    return path.join(adapter.getBasePath(), this.manifest.dir);
+    const base = this.basePath();
+    return base !== null && this.manifest.dir ? path.join(base, this.manifest.dir) : null;
   }
 
   private enqueue(job: (dir: string) => Promise<void>): Promise<void> {
@@ -188,7 +222,7 @@ export default class NotesBackdropPlugin extends Plugin {
   /// the last write that worked.
   private write(force: boolean): Promise<void> {
     return this.enqueue(async (dir) => {
-      if (this.closed || !this.settings.enabled) return;
+      if (this.closed || !this.settings.enabled || Date.now() < this.quietUntil) return;
       const state = this.state();
       const { updated, ...rest } = state;
       const key = JSON.stringify(rest);

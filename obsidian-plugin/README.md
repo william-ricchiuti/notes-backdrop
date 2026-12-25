@@ -66,8 +66,9 @@ To remove it, disable the plugin and delete its folder. Disabling it deletes
 - **Share the open note with the wallpaper.** Off deletes `state.json` and writes nothing
   more. Disabling the plugin does the same.
 - **Folders to leave out.** Notes in these folders are never written to `state.json`: one
-  folder name (at any depth) or path in the vault per line. The plugin can't see the app's
-  "Ignored paths", so list a folder here as well if you hide it there.
+  folder name (at any depth) or path in the vault per line, written in any way the app's
+  "Ignored paths" accepts. The plugin can't see that list, so copy a folder you hide there to
+  here as well.
 
 ## Synced vaults and git
 

@@ -212,11 +212,15 @@ test("disabling doesn't bring back a folder Obsidian has removed", async () => {
 });
 
 test("quitting Obsidian deletes the file before it closes", async () => {
-  const { plugin, fire } = await start("A.md");
+  const { app, plugin, fire } = await start("A.md");
   await pass(plugin, 300);
   const tasks = [];
   fire("quit", { add: (run) => tasks.push(run()) });
   await Promise.all(tasks);
+  assert.ok(!exists());
+  // Obsidian saves the note you were typing in on its way out.
+  fire("modify", app.open);
+  await pass(plugin, 5000);
   assert.ok(!exists());
 });
 
@@ -258,9 +262,41 @@ test("notes in left-out folders are never named", async () => {
   await pass(plugin, 300);
   assert.equal(read().active, "Work/Clients list.md");
   await plugin.setLeaveOut(" /Work/ \n\n");
-  assert.deepEqual(app.data.leaveOut, ["Work"]);
+  assert.deepEqual(app.data.leaveOut, ["/Work/"]);
   await pass(plugin, 300);
   assert.equal(read().active, null);
+});
+
+// The table of `ignored_however_it_is_written` in crates/core/src/vault/scan.rs.
+test("a left-out folder may be written every way the app's Ignored paths allows", async () => {
+  const { app, plugin, fire } = await start("Private/Diary.md");
+  const active = async (entry, open) => {
+    await plugin.setLeaveOut(entry);
+    app.open = new TFile(open);
+    fire("file-open");
+    await pass(plugin, 300);
+    return read().active;
+  };
+  for (const p of [
+    ...["Private", "Private/", "/Private", "/Private/", "./Private", "private", "PRIVATE/", "Private/*", "Private/**"],
+    ...["**/Private", " Private ", "Private//", `${vault}/Private`, `${vault}/Private/`, `${vault.toUpperCase()}/private`],
+    ...["Private/Diary", "Private/Diary.md", "private/diary", "Diary", "Diary.md"],
+  ]) {
+    assert.equal(await active(p, "Private/Diary.md"), null, p);
+    assert.equal(await active(p, "Public/Other.md"), "Public/Other.md", p);
+  }
+  assert.equal(await active("Private/", "Work/Private/x.md"), null);
+  assert.equal(await active("Private/x", "Work/Private/x.md"), "Work/Private/x.md");
+  assert.equal(await active("Private", "Private notes/x.md"), "Private notes/x.md");
+  assert.equal(await active("Private/Di", "Private/Diary.md"), "Private/Diary.md");
+  assert.equal(await active("Caf\u00e9", "Cafe\u0301/x.md"), null);
+  assert.equal(await active("Cafe\u0301/", "CAF\u00c9/x.md"), null);
+  for (const p of ["", " ", "/", "./", "*", "**", vault, `${vault}/`]) {
+    assert.equal(await active(p, "Private/Diary.md"), "Private/Diary.md", JSON.stringify(p));
+  }
+  const home = os.homedir();
+  assert.ok(path.isAbsolute(home));
+  assert.equal(await active(`~/${path.relative(home, vault)}/Private`, "Private/Diary.md"), vault.startsWith(`${home}/`) ? null : "Private/Diary.md");
 });
 
 test("a write that fails is tried again", async (t) => {
