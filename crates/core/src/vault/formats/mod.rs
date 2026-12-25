@@ -21,7 +21,7 @@ use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use super::graph::{Graph, GraphOptions, Link, Node, TagNames};
 use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks};
-use super::scan::Entry;
+use super::scan::{Entry, decode};
 
 /// Notes over this size are read only up to it.
 pub const MAX_NOTE_BYTES: u64 = 4 * 1024 * 1024;
@@ -65,7 +65,7 @@ pub(crate) fn read_note(path: &Path) -> Option<(fs::Metadata, String)> {
             return None;
         }
     }
-    Some((meta, String::from_utf8_lossy(&bytes).into_owned()))
+    Some((meta, decode(&bytes).into_owned()))
 }
 
 pub(crate) fn mtime_ms(meta: &fs::Metadata) -> f64 {

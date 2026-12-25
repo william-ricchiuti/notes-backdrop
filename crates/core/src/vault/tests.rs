@@ -226,3 +226,14 @@ fn a_tag_is_one_tag_in_any_case() {
         assert_eq!(g.nodes[2].tags.as_deref(), Some(&["other".to_string(), "Project".to_string()][..]));
     }
 }
+
+#[test]
+fn a_byte_order_mark_does_not_hide_the_properties() {
+    for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+        let d = tempfile::tempdir().unwrap();
+        note(d.path(), "a.md", "\u{feff}---\ntags: [one]\n---\n[[b]]");
+        let g = Vault::scan(d.path(), opts(kind)).graph();
+        assert_eq!(g.nodes[0].tag.as_deref(), Some("one"), "{kind:?}");
+        assert_eq!(ids(&g), ["a", "b"]);
+    }
+}

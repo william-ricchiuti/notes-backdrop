@@ -6,6 +6,7 @@
 //! slashes are written), only files ending in exactly ".md" count, and symlinks are not followed (Node's `Dirent` reports them as neither
 //! file nor directory).
 
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -133,6 +134,12 @@ fn collect_markdown_files(root: &Path, dir: &Path, patterns: &[String]) -> Walk 
     walk
 }
 
+/// A note's text, without the byte order mark some editors put first: it would hide the
+/// `---` that starts the properties.
+pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
+    String::from_utf8_lossy(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes))
+}
+
 /// Reads and parses one note. `None` when it vanished or can't be read.
 pub fn parse_entry(path: &Path) -> Option<Entry> {
     let meta = fs::metadata(path).ok()?;
@@ -148,7 +155,7 @@ pub fn parse_entry(path: &Path) -> Option<Entry> {
             return None;
         }
     };
-    let content = String::from_utf8_lossy(&bytes);
+    let content = decode(&bytes);
     let content = blank_code(&content);
     let name = path.file_name()?.to_str()?;
     let mtime_ms = meta

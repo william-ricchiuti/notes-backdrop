@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::formats::markdown::split_frontmatter;
 use super::scan::fold;
 
 /// JavaScript's `\s`: WhiteSpace plus LineTerminator. Rust's `\s` differs (it includes
@@ -18,7 +19,6 @@ fn re(pattern: &str) -> Regex {
     Regex::new(&pattern.replace("{WS}", JS_WS)).expect("valid regex")
 }
 
-static FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| re(r"\A---\r?\n((?s:.*?))\r?\n---"));
 // Obsidian reads `tags:` and `tag:`, in any case, as a [flow, list] (which may run over
 // several lines), a block list (which may have blank lines in it) or plain text.
 static TAGS_FLOW: LazyLock<Regex> = LazyLock::new(|| re(r"(?im)^tags?:[ \t]*\[([^\[\]]*)\]"));
@@ -66,9 +66,8 @@ pub fn extract_tags(content: &str) -> Vec<String> {
             out.push(v);
         }
     };
-    let fm = FRONTMATTER.captures(content);
-    if let Some(fm) = &fm {
-        let inner = fm.get(1).map_or("", |m| m.as_str());
+    let (fm, body) = split_frontmatter(content).map_or((None, 0), |(fm, body)| (Some(fm), body));
+    if let Some(inner) = fm {
         let (flow, block) = (TAGS_FLOW.captures(inner), TAGS_BLOCK.captures(inner));
         if let Some(flow) = &flow {
             flow[1].split(',').for_each(&mut add);
@@ -91,11 +90,7 @@ pub fn extract_tags(content: &str) -> Vec<String> {
             }
         }
     }
-    let body = match &fm {
-        Some(fm) => &content[fm.get(0).unwrap().end()..],
-        None => content,
-    };
-    for m in TAGS_INLINE.captures_iter(body) {
+    for m in TAGS_INLINE.captures_iter(&content[body..]) {
         add(&m[1]);
     }
     out
@@ -135,8 +130,8 @@ static EX_TAIL_WORD: LazyLock<Regex> = LazyLock::new(|| re(r"[{WS}]+[^{WS}]*$"))
 /// links collapsed to their text, markdown symbols and whitespace squashed. Lengths are
 /// counted in UTF-16 units, as JavaScript does.
 pub fn note_excerpt(content: &str, max_length: usize) -> String {
-    let text = FRONTMATTER.replace(content, "");
-    let text = EX_FENCE.replace_all(&text, " ");
+    let text = &content[split_frontmatter(content).map_or(0, |(_, body)| body)..];
+    let text = EX_FENCE.replace_all(text, " ");
     let text = EX_EMBED.replace_all(&text, " ");
     let text = EX_WIKI.replace_all(&text, |c: &regex::Captures| {
         match c.get(2).map(|m| m.as_str()) {
@@ -200,6 +195,9 @@ mod tests {
             ("---\ntags: null\n---\n#c", &["c"]),
             ("---\ntags: ~\n---\n", &[]),
             ("---\ntags:\nother: x\n---\n", &[]),
+            // Empty properties, or a line that only starts with dashes, don't end or eat the text.
+            ("---\n---\n#real\n---\n", &["real"]),
+            ("---\ntags: [a]\n----\nb: 1\n---\n#c", &["a", "c"]),
             ("#Project #project #PROJECT/a", &["Project", "PROJECT/a"]),
         ];
         for (text, tags) in rows {
