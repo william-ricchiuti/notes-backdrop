@@ -1441,7 +1441,7 @@ impl App {
         let dir = dir.canonicalize().unwrap_or(dir);
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let path = dir.join(format!("notes-backdrop-{stamp}.png"));
-        write_png(&path, size, &rgba).map_err(|e| e.to_string())?;
+        write_png(&path, size, scale, &rgba).map_err(|e| e.to_string())?;
         Ok(path)
     }
 }

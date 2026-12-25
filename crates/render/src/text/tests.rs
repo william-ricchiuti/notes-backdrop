@@ -294,5 +294,5 @@ fn blur_spreads_and_keeps_energy() {
 }
 
 fn write_crate_png(img: &[u8], size: [u32; 2], name: &str) {
-    crate::write_png(&out_dir().join(name), size, img).unwrap();
+    crate::write_png(&out_dir().join(name), size, 1.0, img).unwrap();
 }

@@ -643,11 +643,34 @@ fn read_texture(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
     out
 }
 
-/// Writes RGBA8 pixels to a PNG file.
-pub fn write_png(path: &Path, size: [u32; 2], rgba: &[u8]) -> std::io::Result<()> {
+/// Writes RGBA8 pixels to a PNG file, tagged sRGB and `scale` pixels per point, so it
+/// opens at the size and in the colours it had on screen.
+pub fn write_png(path: &Path, size: [u32; 2], scale: f32, rgba: &[u8]) -> std::io::Result<()> {
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut enc = png::Encoder::new(file, size[0], size[1]);
     enc.set_color(png::ColorType::Rgba);
+    enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    // 72 dpi at 1x, 144 at 2x, in pixels per metre.
+    let ppm = (f64::from(scale) * 72.0 / 0.0254).round() as u32;
+    enc.set_pixel_dims(Some(png::PixelDimensions { xppu: ppm, yppu: ppm, unit: png::Unit::Meter }));
     let mut w = enc.write_header().map_err(std::io::Error::other)?;
     w.write_image_data(rgba).map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_says_its_colour_space_and_size() {
+        let path = std::env::temp_dir().join(format!("vw-render-tag-{}.png", std::process::id()));
+        write_png(&path, [2, 1], 2.0, &[10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().unwrap();
+        let info = reader.info();
+        assert_eq!(info.srgb, Some(png::SrgbRenderingIntent::Perceptual));
+        let dims = info.pixel_dims.unwrap();
+        assert_eq!((dims.xppu, dims.yppu, dims.unit), (5669, 5669, png::Unit::Meter));
+    }
 }
