@@ -37,7 +37,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSWindow;
 use vw_core::config::{self, Config, ConfigWatcher};
 use vw_core::layout::{LayoutEngine, LayoutFrame, LayoutGraph};
-use vw_core::vault::{Graph, MAX_FILES, SourceKind, Vault, VaultWatcher, sample_graph, watch};
+use vw_core::vault::{Graph, MAX_FILES, SourceKind, Vault, VaultEvent, VaultWatcher, arm, sample_graph};
 use displays::Geom;
 use menu::{Action, AppMenu};
 use power::PowerState;
@@ -76,6 +76,8 @@ const VAULT_RETRY: Duration = Duration::from_secs(60);
 enum AppEvent {
     /// A vault edit, from the watcher of vault open number `.0`.
     Graph(u64, Box<Graph>),
+    /// The watcher of vault open number `.0` found the folder gone.
+    VaultGone(u64, VaultProblem),
     /// Vault open number `generation` (scan and watch) finished in the background.
     Opened { generation: u64, path: PathBuf, result: Result<Box<OpenedVault>, VaultProblem> },
     /// A frame from layout engine number `.0` (the engine is replaced when the sample
@@ -118,12 +120,7 @@ enum VaultProblem {
 impl VaultProblem {
     /// Whether the vault folder can be listed (a cheap check before a full scan).
     fn check(path: &std::path::Path) -> Result<(), VaultProblem> {
-        match std::fs::read_dir(path) {
-            Ok(_) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(VaultProblem::NotFound),
-            Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => Err(VaultProblem::Unreadable("not a folder".into())),
-            Err(e) => Err(VaultProblem::Unreadable(e.to_string())),
-        }
+        std::fs::read_dir(path).map(drop).map_err(VaultProblem::from)
     }
 
     /// The menu's status line for this problem.
@@ -132,6 +129,16 @@ impl VaultProblem {
             VaultProblem::NotFound => format!("Folder not found: {}", short_path(path)),
             VaultProblem::Unreadable(_) => format!("Folder can't be read: {}", short_path(path)),
             VaultProblem::NoAccess => format!("Choose Folder… to allow access to {}", short_path(path)),
+        }
+    }
+}
+
+impl From<std::io::Error> for VaultProblem {
+    fn from(e: std::io::Error) -> VaultProblem {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => VaultProblem::NotFound,
+            std::io::ErrorKind::NotADirectory => VaultProblem::Unreadable("not a folder".into()),
+            _ => VaultProblem::Unreadable(e.to_string()),
         }
     }
 }
@@ -181,6 +188,14 @@ const SAMPLE_STATUS: &str = "Sample graph — Choose Folder… to show yours";
 /// The menu status for a folder over the file cap.
 fn capped_status() -> String {
     format!("Showing the first {} files", thousands(MAX_FILES))
+}
+
+/// The menu status of a folder that is shown: `None` when all is well.
+fn folder_status(capped: bool, live: bool) -> Option<String> {
+    if !live {
+        return Some("Not updating live: relaunch to see changes".to_string());
+    }
+    capped.then(capped_status)
 }
 
 /// Why a display didn't get its wallpaper window.
@@ -278,19 +293,23 @@ fn open_in_background(
 ) -> Result<Box<OpenedVault>, VaultProblem> {
     VaultProblem::check(path)?;
     let t = Instant::now();
+    // Watched before it is scanned, so nothing saved or synced meanwhile is missed.
+    let armed = arm(path);
     let vault = Vault::scan(path, opts);
     let scan_ms = t.elapsed().as_secs_f64() * 1000.0;
-    if vault.is_empty() {
-        // Gone between the check and the scan.
-        VaultProblem::check(path)?;
-    }
+    // Gone during the scan (a drive pulled out): what was read may be only a part.
+    VaultProblem::check(path)?;
     let notes = vault.len();
     let (kind, reason) = (vault.kind(), vault.reason().to_string());
     let graph = vault.graph();
     let proxy = proxy.clone();
-    let watcher = match watch(vault, move |g| {
-        let _ = proxy.send_event(AppEvent::Graph(generation, Box::new(g)));
-    }) {
+    let on_event = move |e| {
+        let _ = proxy.send_event(match e {
+            VaultEvent::Graph(g) => AppEvent::Graph(generation, g),
+            VaultEvent::Gone(e) => AppEvent::VaultGone(generation, e.into()),
+        });
+    };
+    let watcher = match armed.and_then(|a| a.run(vault, on_event)) {
         Ok(w) => Some(w),
         Err(e) => {
             eprintln!("not watching the vault: {e}");
@@ -626,7 +645,7 @@ impl App {
                 );
                 self._vault_watcher = watcher;
                 self.vault_retry = None;
-                self.set_vault_status(graph.capped.then(capped_status));
+                self.set_vault_status(folder_status(graph.capped, self._vault_watcher.is_some()));
                 self.folder = FolderInfo { path: Some(tilde_path(&path)), kind: Some(kind), reason, capped: graph.capped, problem: None };
                 self.send_folder();
                 self.use_engine(true);
@@ -646,6 +665,8 @@ impl App {
         let status = problem.status(path);
         eprintln!("[{:.0} ms] {status} ({problem:?}); retrying every {} s and on mount", self.ms(), VAULT_RETRY.as_secs());
         self._vault_watcher = None;
+        // A graph the old watcher already sent must not replace the last good picture.
+        self.vault_gen += 1;
         self.presence = Presence::default();
         self.folder = FolderInfo { path: Some(tilde_path(path)), problem: Some(status.clone()), ..self.folder.clone() };
         self.send_folder();
@@ -661,18 +682,19 @@ impl App {
         }
     }
 
+    /// Unmounted or moved away while watched: keep the last picture and say so.
+    fn on_vault_gone(&mut self, generation: u64, problem: VaultProblem) {
+        if generation == self.vault_gen
+            && let Some(path) = self.vault_path()
+        {
+            self.vault_problem(&path, problem);
+        }
+    }
+
     /// A graph from the vault watcher: an edit. Notes it saved are remembered, and
     /// their bursts start once the layout frame that shows this graph arrives.
     fn on_graph(&mut self, generation: u64, graph: Graph) {
         if generation != self.vault_gen {
-            return;
-        }
-        if graph.nodes.is_empty()
-            && let Some(path) = self.vault_path()
-            && let Err(problem) = VaultProblem::check(&path)
-        {
-            // Unmounted or moved away while watched: keep the last picture and say so.
-            self.vault_problem(&path, problem);
             return;
         }
         eprintln!(
@@ -686,7 +708,7 @@ impl App {
         if graph.capped != self.folder.capped {
             self.folder.capped = graph.capped;
             self.send_folder();
-            self.set_vault_status(graph.capped.then(capped_status));
+            self.set_vault_status(folder_status(graph.capped, true));
         }
         // While the Obsidian plugin is live, its save reports start the bursts instead.
         if self.edit_burst.is_some()
@@ -1334,6 +1356,10 @@ impl App {
                     eprintln!("[{:.0} ms] back", self.ms());
                 }
                 self.away = false;
+                // A renamed parent folder sends no event of its own.
+                if let Some(w) = &self._vault_watcher {
+                    w.check_folder();
+                }
                 self.power = PowerState::read();
                 // Displays may have changed while asleep, and recency colours age.
                 self.sync_displays(event_loop);
@@ -1356,11 +1382,10 @@ impl App {
             SysEvent::Mounts => {
                 if self.vault_retry.is_some() {
                     self.retry_vault();
-                } else if let Some(path) = self.vault_path()
-                    && self._vault_watcher.is_some()
-                    && let Err(problem) = VaultProblem::check(&path)
-                {
-                    self.vault_problem(&path, problem);
+                } else if let Some(w) = &self._vault_watcher {
+                    // On its thread: a network share that dropped off can take a long
+                    // time to answer, and the menu would hang with it.
+                    w.check_folder();
                 }
             }
             SysEvent::Power => {
@@ -1489,6 +1514,7 @@ impl ApplicationHandler<AppEvent> for App {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
             AppEvent::Graph(generation, g) => self.on_graph(generation, *g),
+            AppEvent::VaultGone(generation, problem) => self.on_vault_gone(generation, problem),
             AppEvent::Opened { generation, path, result } => self.on_opened(generation, path, result),
             AppEvent::Layout(epoch, f) => self.on_layout(epoch, *f),
             AppEvent::Config(c) => self.on_config(*c),
@@ -1710,6 +1736,9 @@ mod tests {
         assert_eq!(thousands(35_000), "35,000");
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(capped_status(), "Showing the first 35,000 files");
+        assert_eq!(folder_status(false, true), None);
+        assert_eq!(folder_status(true, true), Some(capped_status()));
+        assert!(folder_status(true, false).unwrap().starts_with("Not updating live"));
     }
 
     #[test]

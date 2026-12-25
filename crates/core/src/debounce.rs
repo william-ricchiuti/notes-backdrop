@@ -37,7 +37,6 @@ pub(crate) struct Handle(mpsc::Sender<Signal>);
 
 impl Handle {
     /// Wakes the worker with a batch even though no file event arrived.
-    #[allow(dead_code)]
     pub fn poke(&self) {
         let _ = self.0.send(Signal::Poke);
     }

@@ -30,8 +30,8 @@ pub use kind::SourceKind;
 pub use parse::{extract_tags, extract_wikilinks, note_excerpt};
 pub use sample::sample_graph;
 pub use scan::{Entry, has_hidden_segment, is_ignored, is_markdown, parse_entry};
+pub use watch::{ArmedWatch, VaultEvent, VaultWatcher, arm, watch};
 use scan::relative;
-pub use watch::{VaultWatcher, watch};
 
 #[derive(Debug, Clone)]
 pub struct VaultOptions {
