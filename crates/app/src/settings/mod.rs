@@ -13,7 +13,7 @@
 //!
 //! ```ignore
 //! // Open (e.g. from a menu item); if one is already open, call `focus()` instead.
-//! self.settings = Some(SettingsWindow::open(event_loop, config_path)?);
+//! self.settings = Some(SettingsWindow::open(event_loop, config_path, on_action)?);
 //! settings.set_tags(graph_tag_counts);           // optional, see `set_tags`
 //! settings.set_folder(folder_info);              // optional, see `set_folder`
 //!
@@ -83,6 +83,13 @@ impl std::fmt::Display for SettingsError {
 
 impl std::error::Error for SettingsError {}
 
+/// A button on the page that acts on the app, not on a setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageAction {
+    ChooseFolder,
+    Quit,
+}
+
 /// An open settings window. Drop it to close it.
 pub struct SettingsWindow {
     // Field order is drop order: the web view goes before the window that hosts it.
@@ -94,10 +101,11 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     /// Opens the window on the page, backed by the config at `config_path` (normally
     /// [`vw_core::config::default_path`]). Custom presets live next to it in
-    /// `custom-presets.json`.
+    /// `custom-presets.json`. `on_action` gets the page's app buttons.
     pub fn open(
         event_loop: &ActiveEventLoop,
         config_path: PathBuf,
+        on_action: impl Fn(PageAction) + 'static,
     ) -> Result<SettingsWindow, SettingsError> {
         let attrs = Window::default_attributes()
             .with_title("Notes Backdrop Settings")
@@ -142,7 +150,12 @@ impl SettingsWindow {
             .with_url(START_URL)
             // `window.ipc.postMessage(text)` from the page goes to stderr: page errors
             // and the example's scripted checks report through it.
-            .with_ipc_handler(|req| eprintln!("[settings page] {}", req.body()))
+            // The page's app buttons come the same way.
+            .with_ipc_handler(move |req| match req.body().as_str() {
+                "action:choose-folder" => on_action(PageAction::ChooseFolder),
+                "action:quit" => on_action(PageAction::Quit),
+                text => eprintln!("[settings page] {text}"),
+            })
             // Stay on our page; there is nothing on the web to navigate to.
             .with_navigation_handler(|url| url.starts_with("vw://"))
             .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
@@ -218,6 +231,10 @@ impl SettingsWindow {
     /// graph.
     pub fn set_tags(&self, tags: Vec<(String, usize)>) {
         if let Ok(mut b) = self.backend.lock() {
+            // Sent with every layout frame; the page only needs to hear of a change.
+            if b.tags == tags {
+                return;
+            }
             b.tags = tags;
         }
         let _ = self

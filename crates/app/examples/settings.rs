@@ -68,7 +68,7 @@ impl ApplicationHandler<Event> for App {
         .map_err(|e| eprintln!("config watch failed: {e}"))
         .ok();
 
-        let s = SettingsWindow::open(event_loop, self.config_path.clone())
+        let s = SettingsWindow::open(event_loop, self.config_path.clone(), |a| println!("page action: {a:?}"))
             .expect("open settings window");
         // Stand-in tags until the app supplies the live graph's.
         s.set_tags(vec![

@@ -45,7 +45,7 @@ use power::PowerState;
 use system::SysEvent;
 use overlay::{BurstOverlay, GlowOverlay, SCENE_LAYER_FORMAT, SceneLayer, SceneTarget};
 use presence::Presence;
-use settings::{FolderInfo, SettingsWindow};
+use settings::{FolderInfo, PageAction, SettingsWindow};
 use tray_icon::menu::MenuEvent;
 use vw_render::{
     Ambient, EditBurst, FramingOptions, Gpu, Look, LookContext, SceneStyle, Theme, WallpaperRenderer, derive_look, preferred_format,
@@ -90,6 +90,8 @@ enum AppEvent {
     /// The Obsidian plugin's state file changed (`None`: gone or unreadable), in the vault
     /// of open number `.0`.
     Presence(u64, Option<Box<vw_core::presence::PresenceState>>),
+    /// A button on the settings page.
+    Page(PageAction),
     /// First run: time to open the folder picker (the sample graph is on screen, or
     /// the fallback timer fired).
     FirstRunPick,
@@ -186,6 +188,8 @@ fn thousands(n: usize) -> String {
 
 /// The menu status while no folder is chosen.
 const SAMPLE_STATUS: &str = "Sample graph — Choose Folder… to show yours";
+/// The menu status while `config.json` can't be read.
+const BROKEN_CONFIG_STATUS: &str = "config.json has a mistake — use Open Config File to fix it";
 
 /// The menu status for a folder over the file cap.
 fn capped_status() -> String {
@@ -321,20 +325,25 @@ fn open_in_background(
     Ok(Box::new(OpenedVault { graph, notes, scan_ms, kind, reason, watcher }))
 }
 
-fn load_config(path: &std::path::Path) -> Config {
+/// The config, and what is wrong with the file if it can't be read. Then the config is a
+/// new install's, and the file must not be taken for one: the user's settings are in it.
+fn load_config(path: &std::path::Path) -> (Config, Option<String>) {
     match config::load(path) {
         Ok(s) => {
             for issue in &s.issues {
                 eprintln!("config: {} ({})", issue.key, issue.message);
             }
-            s.config
+            (s.config, None)
         }
-        Err(e) if e.is_not_found() => Config::default(),
         Err(e) => {
             eprintln!("config: {e}; using defaults");
-            Config::default()
+            (Config::new_install(), Some(e.to_string()))
         }
     }
+}
+
+fn save_failed(e: &std::io::Error) {
+    desktop::notice("Your settings couldn't be saved", &format!("config.json can't be written: {e}. Nothing was changed."));
 }
 
 /// Where a screen's composite goes.
@@ -437,6 +446,9 @@ struct App {
     args: Args,
     proxy: EventLoopProxy<AppEvent>,
     cfg: Config,
+    /// `config.json` couldn't be read at launch and hasn't been fixed yet: `cfg` isn't the
+    /// user's, so this isn't a first run.
+    config_broken: bool,
     theme: Theme,
     style: SceneStyle,
     framing: FramingOptions,
@@ -513,7 +525,7 @@ impl App {
     }
 
     fn vault_path(&self) -> Option<PathBuf> {
-        self.args.vault.clone().or_else(|| self.cfg.vault_path.as_ref().map(PathBuf::from))
+        self.args.vault.clone().or_else(|| self.cfg.vault_path.as_deref().map(config::vault_dir))
     }
 
     fn start_background(&mut self) {
@@ -574,7 +586,8 @@ impl App {
         );
         self.use_engine(false);
         self.send_graph(graph);
-        self.set_vault_status(Some(SAMPLE_STATUS.to_string()));
+        let status = if self.config_broken { BROKEN_CONFIG_STATUS } else { SAMPLE_STATUS };
+        self.set_vault_status(Some(status.to_string()));
         self.folder = FolderInfo::default();
         self.send_folder();
     }
@@ -904,7 +917,8 @@ impl App {
     fn on_config(&mut self, cfg: Config) {
         let old_vault = self.vault_path();
         let old = std::mem::replace(&mut self.cfg, cfg);
-        let vault_changed = self.vault_path() != old_vault
+        let vault_changed = std::mem::take(&mut self.config_broken)
+            || self.vault_path() != old_vault
             || old.ignore_paths != self.cfg.ignore_paths
             || old.show_unresolved_links != self.cfg.show_unresolved_links
             || old.source_kind != self.cfg.source_kind
@@ -1280,10 +1294,14 @@ impl App {
                 if let Some(s) = &self.settings {
                     s.focus();
                 } else {
-                    if !self.config_file_exists() {
+                    if !self.write_new_config() {
                         return;
                     }
-                    match SettingsWindow::open(event_loop, self.args.config.clone()) {
+                    let proxy = self.proxy.clone();
+                    let on_action = move |a| {
+                        let _ = proxy.send_event(AppEvent::Page(a));
+                    };
+                    match SettingsWindow::open(event_loop, self.args.config.clone(), on_action) {
                         Ok(w) => {
                             self.settings = Some(w);
                             self.send_tags();
@@ -1299,7 +1317,7 @@ impl App {
                 desktop::activate();
             }
             Action::OpenConfigFile => {
-                if !self.config_file_exists() {
+                if !self.write_new_config() {
                     return;
                 }
                 desktop::open(&self.args.config);
@@ -1338,21 +1356,26 @@ impl App {
         }
     }
 
-    /// Makes sure there is a config file to edit; says so when it can't be written.
-    fn config_file_exists(&self) -> bool {
-        if !self.args.config.exists()
-            && let Err(e) = config::save(&self.args.config, &self.cfg)
-        {
-            desktop::notice("Couldn't save your settings", &format!("{} can't be written. The error was: {e}.", self.args.config.display()));
-            return false;
+    /// Makes the config file if there is none yet. `false` (after telling the user): it
+    /// can't be written.
+    fn write_new_config(&self) -> bool {
+        if self.args.config.exists() {
+            return true;
         }
-        true
+        let saved = config::save(&self.args.config, &self.cfg);
+        if let Err(e) = &saved {
+            save_failed(e);
+        }
+        saved.is_ok()
     }
 
-    /// The folder picker. A picked folder becomes the vault: saved in the config (the
-    /// config watcher then rescans) and, in the sandbox, bookmarked so it can be read
-    /// again after a relaunch. Returns whether a folder was picked.
+    /// The folder picker. A picked folder becomes the vault: saved in the config, opened
+    /// and, in the sandbox, bookmarked so it can be read again after a relaunch. Returns
+    /// whether a folder was picked and saved.
     fn choose_vault(&mut self, start: Option<&std::path::Path>, title: &str) -> bool {
+        // However this one ends, the first run's own picker doesn't follow it.
+        self.first_run_pick = false;
+        self.pick_when_drawn = false;
         desktop::activate();
         let mut dialog = rfd::FileDialog::new().set_title(title);
         if let Some(dir) = start {
@@ -1362,25 +1385,34 @@ impl App {
             eprintln!("[{:.0} ms] folder picker closed without a choice", self.ms());
             return false;
         };
+        let (cfg, kept) = match config::save_vault(&self.args.config, &self.cfg, &dir.to_string_lossy()) {
+            Ok(saved) => saved,
+            Err(e) => {
+                save_failed(&e);
+                return false;
+            }
+        };
+        if let Some(copy) = kept {
+            desktop::notice(
+                "Your old settings file was kept",
+                &format!(
+                    "config.json had a mistake in it and couldn't be read, so a new one was made for this folder. \
+                     The old one is next to it as {}, with your settings and ignored folders.",
+                    copy.file_name().unwrap_or_default().to_string_lossy()
+                ),
+            );
+        }
         if bookmark::sandboxed()
             && let Err(e) = bookmark::save(&bookmark::file_for(&self.args.config), &dir)
         {
             eprintln!("vault bookmark: {e}");
         }
-        let same = self.vault_path().as_deref() == Some(dir.as_path());
-        let mut cfg = self.cfg.clone();
-        if !self.args.config.exists() {
-            // A new install starts still (lightness first); motion is opt-in.
-            cfg.motion_mode = config::MotionMode::Still;
-        }
-        cfg.vault_path = Some(dir.to_string_lossy().into_owned());
+        // Applied here, not when the watcher reports the file: it says nothing if the file
+        // already named this folder (picked again to grant access, or over `--vault`).
         self.args.vault = None;
-        if let Err(e) = config::save(&self.args.config, &cfg) {
-            eprintln!("could not save the config: {e}");
-        }
-        if same {
-            // The config doesn't change, so the watcher won't rescan: the folder was
-            // picked again to grant access.
+        let opens = self.vault_gen;
+        self.on_config(cfg);
+        if self.vault_gen == opens {
             self.open_vault_or_ask(false);
         }
         true
@@ -1640,7 +1672,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.on_action(Action::CheckForUpdates, event_loop);
         }
         self.start_background();
-        if self.vault_path().is_none() {
+        if self.vault_path().is_none() && !self.config_broken {
             // First run: the sample graph shows until a folder is picked. The picker is
             // modal and stops the event loop, so it waits until the sample is drawn;
             // the timer opens it anyway if nothing gets drawn (screen hidden, no GPU).
@@ -1659,6 +1691,8 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::VaultGone(generation, problem) => self.on_vault_gone(generation, problem),
             AppEvent::Opened { generation, path, result } => self.on_opened(generation, path, result),
             AppEvent::Layout(epoch, f) => self.on_layout(epoch, *f),
+            // Already applied (a folder just picked), now seen by the watcher.
+            AppEvent::Config(c) if *c == self.cfg && !self.config_broken => {}
             AppEvent::Config(c) => self.on_config(*c),
             AppEvent::Presence(generation, s) => {
                 // Not the state of a folder that has been left since.
@@ -1666,6 +1700,8 @@ impl ApplicationHandler<AppEvent> for App {
                     self.on_presence(s.map(|s| *s));
                 }
             }
+            AppEvent::Page(PageAction::ChooseFolder) => self.on_action(Action::ChooseFolder, event_loop),
+            AppEvent::Page(PageAction::Quit) => self.on_action(Action::Quit, event_loop),
             AppEvent::Menu(e) => {
                 if let Some(action) = self.menu.as_ref().and_then(|m| m.action(&e)) {
                     self.on_action(action, event_loop);
@@ -1775,7 +1811,16 @@ fn main() {
     {
         migrate::run(dir);
     }
-    let cfg = load_config(&args.config);
+    let (cfg, config_error) = load_config(&args.config);
+    if let Some(e) = &config_error {
+        desktop::notice(
+            "Notes Backdrop can't read your settings",
+            &format!(
+                "config.json: {e}.\n\nThe file is untouched. Correct it with Open Config File in the menu-bar icon's \
+                 menu and your settings come back at once. Until then a sample graph shows."
+            ),
+        );
+    }
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)
         .build()
@@ -1786,6 +1831,7 @@ fn main() {
         style: Theme::from_config(&cfg).style(&cfg, false),
         framing: FramingOptions::from_config(&cfg),
         cfg,
+        config_broken: config_error.is_some(),
         args,
         gpu: None,
         screens: Vec::new(),
@@ -1902,6 +1948,18 @@ mod tests {
         assert!(matches!(VaultProblem::check(&file), Err(VaultProblem::Unreadable(_))));
         assert_eq!(VaultProblem::NotFound.status(std::path::Path::new("/Volumes/USB")), "Folder not found: /Volumes/USB");
         assert_eq!(VaultProblem::NoAccess.status(std::path::Path::new("/Volumes/USB")), "Choose Folder… to allow access to /Volumes/USB");
+    }
+
+    #[test]
+    fn a_broken_config_is_not_a_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let (cfg, error) = load_config(&path);
+        assert_eq!((cfg.motion_mode, error), (config::MotionMode::Still, None));
+        std::fs::write(&path, r#"{"zoom": 2,}"#).unwrap();
+        let (cfg, error) = load_config(&path);
+        assert_eq!(cfg, Config::new_install());
+        assert!(error.is_some_and(|e| e.contains("line 1")));
     }
 
     #[test]
