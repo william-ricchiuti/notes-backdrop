@@ -214,8 +214,14 @@ const MIN_DOT: f32 = 1.0;
 /// notes they shrink a little more, so the links between them show. Smaller vaults
 /// that fit at full size (scale 1 or more) are drawn as before.
 fn dot_scale(framing: &Framing, notes: usize, auto_scale: bool) -> f32 {
-    let crowd = if !auto_scale { 1.0 } else { (700.0 / notes.max(1) as f32).powf(0.3).clamp(0.45, 1.0) };
+    let crowd = if !auto_scale { 1.0 } else { (700.0 / notes.max(1) as f32).powf(0.2).clamp(0.6, 1.0) };
     framing.sx.min(framing.sy).clamp(0.2, 1.0) * crowd
+}
+
+/// Dots drawn smaller get more solid, or a big vault's colours fade into the background
+/// (pastel dots on paper nearly vanished). A factor, so dimmed notes stay dimmer.
+fn solidity(scale: f32) -> f32 {
+    1.0 + 0.55 * (1.0 - scale)
 }
 
 /// Fainter glow per note in big vaults: overlapping glows add up to a flat fog.
@@ -284,7 +290,7 @@ pub fn build_scene(
         }
         let full = look.node_radius.get(i).copied().unwrap_or(2.0);
         let mut radius = (full * scale).max(MIN_DOT).min(full);
-        let mut alpha = color[3];
+        let mut alpha = (color[3] * solidity(scale)).min(1.0);
         let mut dof_alpha = 1.0;
         if tune.depth_of_field {
             let d = dist(screen[i]);
