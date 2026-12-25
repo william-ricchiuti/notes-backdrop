@@ -33,7 +33,7 @@ web version has. The other kinds have their own unit tests in `crates/core`.
 
 Results on 2026-12-25: identical on the fixture (3 variants and 44 excerpts) against the
 web version with its parser fixes (not yet released then), and on 300 random vaults. On 2026-11-05, against v1.2.0
-and before the reader changed: identical on the Willy-AI vault (2,806 nodes, 9,043 links,
+and before the reader changed: identical on a real vault (2,806 nodes, 9,043 links,
 2,597 excerpts) and a 35,000-note synthetic vault (104,141 links).
 
 Known differences, on purpose:
