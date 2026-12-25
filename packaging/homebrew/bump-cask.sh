@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Set the cask's version and sha256 for a release, in a clone of the tap repo.
+# Write the cask for a release into a clone of the tap repo: this repo's template
+# (notes-backdrop.rb, minus its header comment) with the release's version and sha256.
 #
 # Usage: packaging/homebrew/bump-cask.sh <version> <dmg> [tap-dir]
 #   version  e.g. 1.0.0-beta.2 (a leading "v" is dropped)
 #   dmg      the notarized, stapled DMG, whose sha256 goes in the cask
 #   tap-dir  a clone of william-ricchiuti/homebrew-tap (default: $VW_TAP_DIR, else
-#            ~/dev/homebrew-tap). Writes <tap-dir>/Casks/notes-backdrop.rb, starting from
-#            this repo's template if the tap has no cask yet.
+#            ~/dev/homebrew-tap). Replaces <tap-dir>/Casks/notes-backdrop.rb.
+#
+# Once the cask is at a stable version, a pre-release (a version with a "-") is left out:
+# everyone with the cask would get it. Nothing changes and the exit code is 0.
 #
 # It edits one file and doesn't commit or push. Then, in the tap:
 #   brew style Casks/notes-backdrop.rb
@@ -17,7 +20,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATE="$HERE/notes-backdrop.rb"
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 64
 fi
 VERSION="${1#v}"
@@ -38,17 +41,20 @@ fi
 
 CASK="$TAP/Casks/notes-backdrop.rb"
 mkdir -p "$TAP/Casks"
-if [[ ! -f "$CASK" ]]; then
-  echo "==> $CASK doesn't exist; starting from $TEMPLATE"
-  cp "$TEMPLATE" "$CASK"
+if [[ "$VERSION" == *-* && -f "$CASK" ]]; then
+  CURRENT="$(sed -n 's/^  version "\([^"]*\)".*/\1/p' "$CASK" | head -n 1)"
+  if [[ -n "$CURRENT" && "$CURRENT" != *-* ]]; then
+    echo "==> the cask is at $CURRENT and $VERSION is a pre-release: left alone"
+    exit 0
+  fi
 fi
 
 SHA256="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 # Only the cask's own two-space-indented `version` and `sha256` lines.
-sed -i '' -E \
+sed -E -e '/^cask /,$!d' \
   -e "s/^  version \"[^\"]*\"/  version \"$VERSION\"/" \
   -e "s/^  sha256 \"[^\"]*\"/  sha256 \"$SHA256\"/" \
-  "$CASK"
+  "$TEMPLATE" >"$CASK"
 
 grep -q "^  version \"$VERSION\"" "$CASK" || { echo "error: version line not updated in $CASK" >&2; exit 1; }
 grep -q "^  sha256 \"$SHA256\"" "$CASK" || { echo "error: sha256 line not updated in $CASK" >&2; exit 1; }
