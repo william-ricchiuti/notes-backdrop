@@ -237,6 +237,23 @@ fn watcher_reloads_hand_edits_but_not_its_own_saves() {
     assert!(rx.recv_timeout(Duration::from_millis(800)).is_err(), "own save echoed back");
 }
 
+/// The app runs on a new install's config while the file is broken, so a fix that says the
+/// same is still news.
+#[test]
+fn watcher_reports_any_fix_of_a_broken_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    std::fs::write(&path, "{").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let _w = watch(&path, None, move |c| {
+        let _ = tx.send(c);
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    save(&path, &Config::new_install()).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).expect("the fix"), Config::new_install());
+}
+
 /// Driven by `parity/config-js.js`: reads cases from `VW_CONFIG_CASES`, writes the Rust
 /// verdicts to `VW_CONFIG_OUT`.
 #[test]

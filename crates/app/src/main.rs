@@ -530,7 +530,7 @@ impl App {
 
     fn start_background(&mut self) {
         let proxy = self.proxy.clone();
-        match config::watch(&self.args.config, self.cfg.clone(), move |c| {
+        match config::watch(&self.args.config, (!self.config_broken).then(|| self.cfg.clone()), move |c| {
             let _ = proxy.send_event(AppEvent::Config(Box::new(c)));
         }) {
             Ok(w) => self._config_watcher = Some(w),
@@ -1821,7 +1821,7 @@ fn main() {
     {
         migrate::run(dir);
     }
-    let (cfg, config_error) = load_config(&args.config);
+    let (mut cfg, mut config_error) = load_config(&args.config);
     if let Some(e) = &config_error {
         desktop::notice(
             "Notes Backdrop can't read your settings",
@@ -1830,6 +1830,8 @@ fn main() {
                  menu and your settings come back at once. Until then a sample graph shows."
             ),
         );
+        // It may have been corrected while the alert was up, before anything watches it.
+        (cfg, config_error) = load_config(&args.config);
     }
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .with_activation_policy(ActivationPolicy::Accessory)

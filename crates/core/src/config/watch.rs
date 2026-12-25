@@ -21,7 +21,7 @@ pub const DEBOUNCE: Duration = Duration::from_millis(100);
 /// Keeps the watch alive; dropping it stops watching.
 pub struct ConfigWatcher {
     path: PathBuf,
-    last: Arc<Mutex<Config>>,
+    last: Arc<Mutex<Option<Config>>>,
     _watcher: RecommendedWatcher,
     _handle: Handle,
 }
@@ -30,15 +30,20 @@ impl ConfigWatcher {
     /// Saves `config` without it coming back through the callback as an "edit".
     pub fn save(&self, config: &Config) -> std::io::Result<()> {
         // A panic elsewhere while holding the lock leaves a plain value: keep using it.
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = config.clone();
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(config.clone());
         save(&self.path, config)
     }
 }
 
-/// Watches the config at `path`, starting from `current`. `on_change` runs on a
-/// background thread with each new config that differs from the last one seen. An edit
+/// Watches the config at `path`, starting from `current`: what the file says now, or `None`
+/// when it can't be read, so that any config read from it later is news. `on_change` runs
+/// on a background thread with each new config that differs from the last one seen. An edit
 /// that isn't valid JSON is logged and ignored, as on the web; invalid keys are dropped.
-pub fn watch(path: &Path, current: Config, on_change: impl Fn(Config) + Send + 'static) -> notify::Result<ConfigWatcher> {
+pub fn watch(
+    path: &Path,
+    current: impl Into<Option<Config>>,
+    on_change: impl Fn(Config) + Send + 'static,
+) -> notify::Result<ConfigWatcher> {
     let path = path.to_path_buf();
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
     std::fs::create_dir_all(&dir).map_err(notify::Error::io)?;
@@ -57,7 +62,7 @@ pub fn watch(path: &Path, current: Config, on_change: impl Fn(Config) + Send + '
         eprintln!("{}: not watched: {e}", d.display());
     }
 
-    let last = Arc::new(Mutex::new(current));
+    let last = Arc::new(Mutex::new(current.into()));
     {
         let (path, last) = (path.clone(), last.clone());
         let work = move || {
@@ -75,10 +80,10 @@ pub fn watch(path: &Path, current: Config, on_change: impl Fn(Config) + Send + '
                     eprintln!("{}: {} dropped: {}", path.display(), issue.key, issue.message);
                 }
                 let mut seen = last.lock().unwrap_or_else(|e| e.into_inner());
-                if *seen == loaded.config {
+                if seen.as_ref() == Some(&loaded.config) {
                     continue; // our own save, or a touch with no change
                 }
-                *seen = loaded.config.clone();
+                *seen = Some(loaded.config.clone());
                 drop(seen);
                 on_change(loaded.config);
             }
@@ -108,7 +113,7 @@ mod tests {
 
         let changed = Config { vault_path: Some("/somewhere".into()), ..Config::default() };
         watcher.save(&changed).unwrap();
-        assert_eq!(*watcher.last.lock().unwrap_or_else(|e| e.into_inner()), changed);
+        assert_eq!(*watcher.last.lock().unwrap_or_else(|e| e.into_inner()), Some(changed));
         assert!(std::fs::read_to_string(&path).unwrap().contains("/somewhere"));
     }
 }
