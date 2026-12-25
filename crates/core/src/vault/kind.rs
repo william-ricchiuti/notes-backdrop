@@ -96,8 +96,10 @@ pub fn is_note_name(name: &str) -> bool {
 /// The file name without its note extension (`.md`, `.markdown`, `.org`).
 pub fn note_stem(name: &str) -> &str {
     for ext in [".md", ".markdown", ".org"] {
-        if name.len() > ext.len() && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext) {
-            return &name[..name.len() - ext.len()];
+        // `get`, not an index: the cut may fall inside a character ("[[🌱]]").
+        let cut = name.len().saturating_sub(ext.len());
+        if cut > 0 && name.get(cut..).is_some_and(|end| end.eq_ignore_ascii_case(ext)) {
+            return &name[..cut];
         }
     }
     name
@@ -106,6 +108,17 @@ pub fn note_stem(name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn note_stems_of_any_name() {
+        assert_eq!(note_stem("Plan.md"), "Plan");
+        assert_eq!(note_stem("Plan.MARKDOWN"), "Plan");
+        assert_eq!(note_stem(".md"), ".md");
+        // Names whose last bytes are inside a character used to panic.
+        for name in ["🌱", "x🌱", "Idea 🌱", "日本", "é", ""] {
+            assert_eq!(note_stem(name), name);
+        }
+    }
 
     #[test]
     fn names_round_trip() {

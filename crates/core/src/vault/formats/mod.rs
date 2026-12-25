@@ -89,7 +89,7 @@ fn dir_of(rel: &str) -> &str {
 }
 
 fn is_org(name: &str) -> bool {
-    name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".org")
+    name.len() > 4 && name.get(name.len() - 4..).is_some_and(|end| end.eq_ignore_ascii_case(".org"))
 }
 
 /// Reads and parses one note of `kind` inside `root`. `None` when the file isn't part of
