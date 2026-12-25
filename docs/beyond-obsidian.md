@@ -129,6 +129,7 @@ path and `stat` rules, no extra entitlements):
   every kind. `ignorePaths` still applies on top.
 - **iCloud placeholders:** a file or folder with the `SF_DATALESS` flag (from `lstat`,
   which never downloads) is skipped, as are `.icloud` stubs (hidden, so already skipped).
+  Change events on such files are passed by too, so nothing downloads them while the app runs.
   Nothing is opened or listed unless it is already on disk.
 - **Bounded reads:** a note over 4 MB is read only for its first 4 MB, and the folder
   reader never opens files at all; it only uses `lstat`.

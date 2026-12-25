@@ -112,8 +112,8 @@ Plain version: five parts, each with one job, talking inside the same program.
      `objc2-app-kit` for the Mac-specific window settings.
    - Pauses rendering when the window is covered (`NSWindow.occlusionState`): fullscreen apps,
      another Space, screen locked, display asleep.
-   - Power: holds still in Low Power Mode, and on battery unless motion is Showcase. (Reacting to
-     thermal state was planned too; it isn't built.)
+   - Power: holds still in Low Power Mode, and on battery unless motion is Showcase. It
+     holds still while the Mac is running hot too.
    - Display changes: monitor plugged in or out, resolution changes, "span across monitors" as one
      layout over all screens.
    - Menu bar (`tray-icon` + `muda`): pick theme or preset, pause, open settings, export PNG, quit.

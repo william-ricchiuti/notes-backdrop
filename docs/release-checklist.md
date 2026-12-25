@@ -126,13 +126,12 @@ Environment with required reviewers:
 
 1. The repo's Settings > Environments > New environment `release` > Required reviewers: add
    yourself. Optionally, Deployment branches and tags > Selected > tag pattern `v*`.
-2. Optionally move the A6 secrets from the repository into that environment, so only an
-   approved run can read them.
-3. In `.github/workflows/release.yml`, add `environment: release` to the `release` job
-   (there is a comment where it goes) and commit.
+2. Move the A6 secrets from the repository into that environment, so only an approved run can
+   read them.
 
-On GitHub Free, environments with reviewers work only in public repos, so do this after A4.
-Until then the workflow runs without one, as it does today.
+The workflow's `publish` job already names this environment. GitHub creates it on first use
+**without** reviewers, so add yourself (step 1) before you switch the workflow on. Only `publish`
+uses the signing secrets; the job that compiles the app gets none.
 
 The workflows' actions are pinned to full commit SHAs, with the version in a comment.
 `.github/dependabot.yml` opens a monthly PR to move them. `dtolnay/rust-toolchain` is
@@ -193,8 +192,12 @@ stop a real run (the placeholder Sparkle key, no changelog section, a branch tha
    dirty tree, and the build scripts refuse a shallow clone or a `HEAD` that isn't on
    `origin/main`: the commit count is the `CFBundleVersion`, and Sparkle and App Store
    Connect need it to rise. For a deliberate hotfix from a branch, set
-   `VW_BUILD_FROM_ANY_COMMIT=1` and check that the build number `release.sh` prints is above
-   the last release's.
+   `VW_BUILD_FROM_ANY_COMMIT=1`; `release.sh` still stops if the build number isn't above the
+   published feed's.
+6. Wait for CI. `release.sh` stops unless CI passed on this commit; it asks with `gh`, so be
+   logged in. `--no-ci-check` releases anyway.
+7. If the version in `packaging/appstore/marketing-version` is already live on the App Store,
+   raise it. Apple refuses a version number that has already been released.
 
 Then pick **one** of B2 or B3.
 
@@ -215,7 +218,8 @@ It checks the Sparkle key, the changelog and the build number first, then bumps 
 builds the universal app with the Sparkle updater, signs it, notarizes and staples the app,
 makes and signs the DMG, notarizes and staples the DMG, makes the signed appcast (starting
 from the published feed) and builds the App Store package if that script exists. It uploads
-nothing: at the end it prints the version, the `CFBundleVersion` and these, filled in:
+nothing: at the end it prints the version, the `CFBundleVersion` and the commands below, filled
+in. If it fails, fix the cause and run it again; it undoes its version bump.
 
 ```bash
 git commit -am "chore(release): 1.0.0-beta.2"
@@ -253,8 +257,8 @@ cd ~/dev/homebrew-tap && brew style Casks/notes-backdrop.rb && git commit -am "n
 ### B3. Path 2: one tag, and CI does the rest **[William]**
 
 **The release workflow is turned off on GitHub** (checked 2026-12-25), so pushing a tag builds
-nothing. To use this path, first turn it on: the repo's Actions tab > the release workflow >
-Enable workflow, or `gh workflow enable release.yml`.
+nothing. It has never run. To use this path, do A6b, then turn it on: the repo's Actions tab >
+the release workflow > Enable workflow, or `gh workflow enable release.yml`.
 
 ```bash
 packaging/release.sh 1.0.0-beta.2 --bump-only
@@ -264,13 +268,11 @@ git push origin HEAD v1.0.0-beta.2
 ```
 
 `.github/workflows/release.yml` checks that the tag matches `crates/app/Cargo.toml` and that
-the Sparkle key isn't the placeholder, waits for approval if you protected the `release`
-environment (A6b, once set up), imports the certificate, and runs
-`packaging/release.sh <version> --no-appstore`. That signs, notarizes and staples the app and
-the DMG with the API key, and signs the appcast with `SPARKLE_PRIVATE_KEY`. Then it creates
-the GitHub Release with the DMG (a pre-release if the version has a `-`; that only affects
-GitHub's page), replaces `appcast.xml` on the `appcast` release, and opens a cask bump PR in
-the tap. Merge that PR. Watch the run with `gh run watch`.
+the Sparkle key isn't the placeholder, waits up to an hour for CI to pass, and builds the app in
+a job with no secrets. The `publish` job then waits for your approval (A6b), signs, notarizes and
+staples the app and the DMG, creates the GitHub Release with the DMG, replaces `appcast.xml` on
+the `appcast` release, and opens a cask bump PR in the tap. Merge that PR. Watch the run with
+`gh run watch`. If it stops halfway, "Re-run failed jobs" does what is still missing.
 
 Build the App Store package on the Mac (`packaging/appstore/build.sh`) and upload it as
 described in `packaging/appstore/README.md`.
@@ -303,12 +305,11 @@ Then:
 - **Homebrew:** `brew update && brew trust --cask william-ricchiuti/tap/notes-backdrop && brew install --cask william-ricchiuti/tap/notes-backdrop`,
   and `brew audit --cask --online william-ricchiuti/tap/notes-backdrop`.
 - **Sparkle:** with the previous version installed, choose Check for Updates… It should offer
-  this version, install it and relaunch.
+  this version with its release notes, install it and relaunch. Once a stable version is out,
+  betas go on Sparkle's `beta` channel and no installed app is offered them.
 
 ### B5. After the release
 
-- If an App Store version went live with it, raise `packaging/appstore/marketing-version` for the
-  next one. Apple refuses a version number that has already been released.
 - Update `docs/plan.md` and the vault project note.
 
 ## Cost of CI
@@ -325,6 +326,8 @@ The repository is public, so the first line is the one that applies.
     cache that PR runs restore. So each merged PR costs two runs, about 160-300 minutes.
     To save minutes while private, drop the `push:` trigger from `ci.yml` (PRs then build
     without a warm cache) or merge less often.
+  - Two more workflows run: `checks.yml` (Linux, on every pull request and push) and
+    `packaging.yml` (macOS, once a week).
   - Past the free minutes, jobs stop unless you set a spending limit; the default is $0.
 - **While the repo is private:** release from the Mac (B2), which uses no minutes, and keep
   PR CI for PRs that matter.

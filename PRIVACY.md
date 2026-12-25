@@ -9,8 +9,9 @@ Notes Backdrop does not collect, store or share any personal data.
 - **Settings stay on your Mac.** Its settings include the folder you chose, the folders you
   told it to ignore, your tag colours and a focus note if you set one. It also saves the
   position of every dot so the picture comes back quickly. That file, `layout.json`, holds the
-  names of your notes, or the paths of your files if you chose an ordinary folder. If you back
-  up your Mac, these files are in the backup.
+  names of your notes, or the paths of your files if you chose an ordinary folder. After an
+  import, or a mistake in the settings file, an older copy of your settings is kept next to it.
+  If you back up your Mac, all of these are in the backup.
 - **The app sends none of this anywhere.** It has no account, no analytics, no advertising and
   no tracking. It contains no third-party code that collects data.
 - **One update check a day, outside the App Store.** The download from GitHub and the
@@ -32,10 +33,11 @@ app reads an Obsidian vault.
 
 **The optional Obsidian plugin** writes one small file of its own, `state.json`, in its plugin
 folder inside your vault, so the app can highlight the note you have open. It holds the path of
-that note, the notes it links to, and the last note you saved and when, including notes in
-folders you told the app to ignore. The plugin does not change your notes and sends nothing
-itself. But if your vault syncs (iCloud Drive, Dropbox, git), that file can be copied along
-with the rest of it.
+that note and, for half a minute, the note you just saved and when. That includes notes in
+folders you told the app to ignore, unless you also list them in the plugin's own "Folders to
+leave out". The file is deleted when you turn sharing off, disable the plugin or quit Obsidian.
+The plugin does not change your notes and sends nothing itself. But if your vault syncs (iCloud
+Drive, Dropbox, git), that file can be copied along with the rest of it.
 
 If this policy ever changes, the new version will be published here, with a new date, before
 the app changes.

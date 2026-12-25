@@ -32,8 +32,9 @@ What happens:
 - `port`, `refreshMs`, `renderer` and `fastHash` are dropped: there is no server or browser
   renderer any more. Any value that is invalid is skipped too; the rest still imports. The
   confirmation lists what was skipped.
-- If the old file has no vault, your current one is kept. If the vault folder no longer
-  exists, the app says so: use **Choose Folder…**.
+- If the old file has no vault, or its folder isn't on this Mac, your current folder is kept.
+- The settings you had are kept as `config.before-import.json`. A file with no settings in it is
+  refused.
 - Presets from the old `custom-presets.json` are added to yours. A preset with a name you
   already have keeps your version.
 - The old files are only read, never changed or moved.
@@ -67,9 +68,9 @@ kept, so nothing is lost if a web theme is ported later.
 | `synapse`, `mycelium` | Drawn with **Default** for now. **Pulse** is the native version: light runs along the links from a note you save. |
 | `bauhaus`, `led`, `metro`, `phosphor`, `pixel`, `riso`, `stained-glass`, `stitch`, `survey`, `territories` | Drawn with **Default** for now; candidates for later native themes. |
 
-The web themes' presets (Phosphor, LED Board, Risograph and so on) are still listed in
-Settings, and they set the theme id plus colours. Natively they currently look like Default
-with those colours.
+The web themes' presets (Phosphor, LED Board, Risograph and so on) aren't listed in Settings,
+because the Mac app can't draw them. A config that names one still loads, and shows Default with
+its colours.
 
 ## Other differences
 

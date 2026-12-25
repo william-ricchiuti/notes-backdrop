@@ -59,11 +59,10 @@ built-in sample graph. It reads the folder, lays out the graph and draws it behi
 desktop icons, on every Space and every display. The layout is cached, so later launches
 don't have to lay it out again.
 
-When you choose your first folder, motion is off: the picture changes only when your notes do.
-Turn it on with **Motion** in Settings for a glow that breathes or a short effect when you save
-a note. Most of the ready-made presets turn motion on too, so check that setting after you pick
-one. In Low Power Mode nothing moves. On battery nothing moves either, unless Motion is set to
-Showcase.
+Motion is off at first: the picture changes only when your notes do. Turn it on with **Motion**
+in Settings for a glow that breathes or a short effect when you save a note. Nothing moves in
+Low Power Mode or while the Mac is running hot, and nothing moves on battery unless Motion is
+set to Showcase.
 
 If the folder isn't there (an unplugged drive, a folder that was moved), the menu's top
 line says **Folder not found** and the app looks for it again when a drive is mounted and every
@@ -79,8 +78,7 @@ Constellate is still running it says so: quit it and move `Constellate.app` to t
 `~/Pictures/Constellate/`.
 
 **From the App Store:** wait for the update there, which keeps your settings. The download
-can't read the App Store version's settings, and it will say "Constellate is still running" if
-both are open.
+can't read the App Store version's settings.
 
 ## What it reads
 
@@ -111,7 +109,8 @@ while to iCloud.
 - **In an Obsidian vault the app reads every note, so macOS may download the ones it had moved
   to iCloud.** On a large vault that can mean a lot of files the first time. Notes left as
   `.Note.md.icloud` placeholders are not shown until they're downloaded again.
-- In any other folder those files are skipped and never downloaded.
+- In any other folder those files are skipped and never downloaded. Files already on the
+  wallpaper stay there when macOS moves them to iCloud, until you reopen the app.
 
 To keep the whole folder on your Mac, right-click it in Finder and choose **Keep Downloaded**
 (macOS 15 and later), or turn off *Optimize Mac Storage* in System Settings → Apple Account →
@@ -161,11 +160,13 @@ Pick a theme or preset in **Settings…**. You can save your own presets there t
 
 Settings are stored in `~/Library/Application Support/Notes Backdrop/config.json`, in the
 same format the web version used, so you can also edit the file by hand. The app watches it
-and applies changes when the file is saved. Invalid values are skipped (the rest of the file
-still applies) and logged.
+and applies changes when the file is saved. If a value can't be used, the rest still applies:
+Settings lists what was skipped, and it stays in the file. If the file isn't valid JSON, the app
+says which line is wrong and leaves it alone until it's fixed. If you choose a folder instead,
+the broken file is kept as `config.broken-<time>.json`.
 
-Notable settings: accent and background colours, tag colours, which folders to ignore
-(`ignorePaths`, for example `["Private"]`), whether to show links to notes that don't exist
+Notable settings: accent and background colours and tag colours (for Default and its presets),
+which folders to ignore (`ignorePaths`, for example `["Private"]`), whether to show links to notes that don't exist
 yet (`showUnresolvedLinks`), label size and source, layout (force, rings, timeline, galaxy),
 motion, how the folder is read (`sourceKind`: `auto`, `obsidian`, `notes`, `logseq`,
 `dendron` or `folder`) and node size (`nodeSize`: `links` or `fileSize`).
@@ -195,17 +196,24 @@ a different setting: it installs updates without asking, and doesn't stop the ch
 
 - `config.json`: your settings, including the folder you chose, the folders you ignore and
   your tag colours.
+- `config.broken-<time>.json` and `config.before-import.json`, if they're there: older copies of
+  your settings, kept after a mistake in the file or an import.
 - `custom-presets.json`: presets you saved.
 - `layout.json`: where each dot goes. It holds the names of your notes, or the paths of your
   files in any-folder mode.
+
+A folder you add to **Ignored paths** leaves the wallpaper and `layout.json` at once. If you add
+one while the drive with your notes is unplugged, the whole picture is cleared until the drive
+is back.
 
 Pictures you export go to `~/Pictures/Notes Backdrop/`.
 
 **The optional [Obsidian plugin](obsidian-plugin/README.md)** writes a file of its own,
 `state.json`, in `.obsidian/plugins/notes-backdrop/` inside your vault. It holds the path of the
-note you have open, the notes it links to, and the last note you saved and when. The plugin
-sends it nowhere, but if your vault syncs through iCloud Drive, Dropbox or git, that file can go
-along with it.
+note you have open and, for half a minute, the note you just saved and when. It's deleted when
+you turn sharing off, disable the plugin or quit Obsidian. The plugin sends it nowhere, but if
+your vault syncs, the file can go along with it. See
+[Synced vaults and git](obsidian-plugin/README.md#synced-vaults-and-git).
 
 ## Memory
 
@@ -230,7 +238,7 @@ all of these.
 
 Untick **Start at Login** if you turned it on, quit the app from the menu and move it to the Bin.
 With Homebrew, `brew uninstall --cask notes-backdrop` does all of that, and adding `--zap` also
-removes the settings and caches listed first below.
+removes the settings and caches below.
 
 To remove the settings and caches yourself, delete these. Some may not be there.
 
@@ -242,9 +250,12 @@ To remove the settings and caches yourself, delete these. Some may not be there.
 - `~/Library/WebKit/com.williamricchiuti.notesbackdrop/`
 - `~/Library/Saved Application State/com.williamricchiuti.notesbackdrop.savedState/`
 
-If you had it as Constellate or Vault Wallpaper, `~/Library/Application Support/Constellate/` or
-`~/Library/Application Support/Vault Wallpaper/` may still be there, with your old settings and
-note names, and `~/Library/Preferences/com.williamricchiuti.vaultwallpaper.plist`.
+If you had it as Constellate or Vault Wallpaper, these may still hold your old settings and note
+names. Delete them once the old app is gone:
+
+- `~/Library/Application Support/Constellate/`
+- `~/Library/Application Support/Vault Wallpaper/`
+- `~/Library/Preferences/com.williamricchiuti.vaultwallpaper.plist`
 
 The App Store version keeps everything in
 `~/Library/Containers/com.williamricchiuti.vaultwallpaper/`.

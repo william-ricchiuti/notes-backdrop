@@ -115,9 +115,8 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 > MADE TO BE LEFT ON
 > • Still when you start. With nothing new to show, it draws nothing at all.
 > • Motion is up to you: a glow that breathes slowly, or a short effect when you save a note.
->   Some presets turn it on.
-> • Motion stops in Low Power Mode, and on battery unless you choose Showcase. Everything
->   stops while the screen is covered, asleep or locked.
+> • Motion stops in Low Power Mode, when the Mac runs hot, and on battery unless you choose
+>   Showcase. Everything stops while the screen is covered, asleep or locked.
 > • It remembers the graph's shape, so it doesn't have to work it out again after a restart.
 >
 > LOOKS
@@ -149,7 +148,7 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 > Obsidian is a trademark of Dynalist Inc. Notes Backdrop is an independent app, not
 > affiliated with or endorsed by the makers of any app named here.
 
-(2,790 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
+(2,788 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
 released yet (no download on GitHub Releases, not in Obsidian's community store; it has to be
 built from source). Once it ships, add back, after "Export the current picture as a PNG.":
 
@@ -174,13 +173,23 @@ and "org" on its own matches unrelated searches.)
 
 Version 1.1, the first App Store update. 1.0 shipped as "Constellate: Graph Wallpaper" on
 2026-12-11 from commit b49cac7, which already had the other notes apps, any-folder mode,
-Choose Folder…, the sample graph and Show in Dock; so for App Store users 1.1 is the rename
-and the new icon (commit c548a49):
+Choose Folder…, the sample graph and Show in Dock; so for App Store users 1.1 is the rename,
+the new icon (commit c548a49) and the fixes in `CHANGELOG.md` under Unreleased. Leave the FIXED
+part out if 1.1 is built from a commit without them:
 
 > Constellate is now Notes Backdrop. Same app, new name, and a new icon to match.
 > Your settings, chosen folder and presets carry over, so there is nothing to set up again.
 > Pictures you exported before stay in Pictures > Constellate; new ones go to
 > Pictures > Notes Backdrop.
+>
+> FIXED
+> • Ignored folders are hidden however you type their name, and links to notes in them leave no
+>   dot behind.
+> • Code inside notes is no longer read as links and tags, and tags work in every language.
+> • A link to a note whose name is used more than once goes to one note, not all of them.
+> • Large vaults show their dots and links in the Breathing Glow look instead of one solid shape.
+> • The app rests completely while nothing changes.
+> • A mistake in the settings file no longer costs you your settings.
 
 (Per `crates/app/src/migrate.rs`: the container's whole `Constellate` folder, bookmark
 included, is copied once; old exports are not moved. Start at Login is the same login item
