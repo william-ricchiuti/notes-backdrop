@@ -55,7 +55,8 @@ pub enum Outcome {
 }
 
 /// Copies everything in `old` that `new` doesn't have yet into `new`, once. Never removes or
-/// changes anything in `old`, and never overwrites a file in `new`. Symlinks are skipped.
+/// changes anything in `old`, and never overwrites a file in `new`. A linked file (settings
+/// kept with other dotfiles) is copied as a file; links to folders are skipped.
 pub fn copy_support(old: &Path, new: &Path) -> io::Result<Outcome> {
     if new.join(MARKER).exists() {
         return Ok(Outcome::AlreadyDone);
@@ -102,7 +103,7 @@ fn copy_tree(old_root: &Path, new_root: &Path, rel: &Path, copied: &mut Vec<Path
             if kind.is_dir() {
                 fs::create_dir_all(&target)?;
                 copy_tree(old_root, new_root, &rel, copied, failed);
-            } else if kind.is_file() && !target.exists() {
+            } else if (kind.is_file() || kind.is_symlink() && entry.path().is_file()) && !target.exists() {
                 // Copy to a temporary name first, so a half-written file is never taken as real.
                 let tmp = target.with_extension("migrating.tmp");
                 let moved = fs::copy(entry.path(), &tmp).and_then(|_| fs::rename(&tmp, &target));
@@ -277,6 +278,21 @@ mod tests {
         assert_eq!(copy_support(&old, &new).unwrap(), Outcome::Copied(vec!["custom-presets.json".into()]));
         assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), "changed since");
         assert!(new.join(MARKER).exists() && !new.join(UNFINISHED).exists());
+    }
+
+    #[test]
+    fn copies_a_linked_config() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join(OLD_APP_DIR), t.path().join("Notes Backdrop"));
+        write(&t.path().join("dotfiles/config.json"), r#"{"vaultPath":"/v"}"#);
+        fs::create_dir_all(&old).unwrap();
+        let link = |to: &str, at: &str| std::os::unix::fs::symlink(t.path().join(to), old.join(at)).unwrap();
+        link("dotfiles/config.json", "config.json");
+        link("dotfiles", "folder");
+        link("nowhere", "dangling");
+        assert_eq!(copy_support(&old, &new).unwrap(), Outcome::Copied(vec!["config.json".into()]));
+        assert_eq!(fs::read_to_string(new.join("config.json")).unwrap(), r#"{"vaultPath":"/v"}"#);
+        assert!(!new.join("config.json").is_symlink());
     }
 
     #[test]
