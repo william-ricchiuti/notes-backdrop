@@ -39,6 +39,9 @@ const PLUGIN_DIRS: [&str; 2] = [PLUGIN_DIR, LEGACY_PLUGIN_DIR];
 /// The plugin refreshes the state every two minutes while Obsidian is open; older
 /// than this means Obsidian is gone.
 pub const STALE_AFTER: Duration = Duration::from_secs(5 * 60);
+/// How far ahead of this Mac's clock a state may be (clocks differ a little between Macs
+/// sharing a vault). Further ahead is a wrong clock or a damaged file: ignored.
+const MAX_AHEAD: Duration = Duration::from_secs(5 * 60);
 /// The state-file versions this reader understands.
 pub const VERSION: u32 = 1;
 
@@ -65,6 +68,14 @@ pub struct PresenceState {
     pub saved_at: Option<f64>,
     /// When the plugin wrote this (ms since the epoch).
     pub updated: f64,
+    /// Whether the plugin reports the open note and saves at all: false when its switch is
+    /// off or it is being unloaded. Absent in files from older plugins.
+    #[serde(default = "yes")]
+    pub sharing: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl PresenceState {
@@ -86,9 +97,24 @@ impl PresenceState {
     }
 
     /// True while the state is recent enough to act on. A timestamp a little in the
-    /// future (clock skew) counts as fresh.
+    /// future (clock skew) counts as fresh; one far ahead doesn't, or it would hold the
+    /// highlight until then.
     pub fn is_fresh(&self, now_ms: f64) -> bool {
-        now_ms < self.fresh_until_ms()
+        now_ms < self.fresh_until_ms() && self.updated <= now_ms + MAX_AHEAD.as_secs_f64() * 1000.0
+    }
+
+    /// How much longer this state counts: zero once stale, and never more than the two
+    /// limits together, whatever the file says.
+    pub fn fresh_for(&self, now_ms: f64) -> Duration {
+        let left = ((self.fresh_until_ms() - now_ms) / 1000.0).clamp(0.0, (STALE_AFTER + MAX_AHEAD).as_secs_f64());
+        Duration::from_secs_f64(left)
+    }
+
+    /// Whether the plugin is telling us what you do, so its save reports can stand in for
+    /// the app's own edit detection. A plugin with sharing off (older ones just write that
+    /// nothing is open and nothing was saved) reports no saves, so the app must look itself.
+    pub fn reports(&self, now_ms: f64) -> bool {
+        self.is_fresh(now_ms) && self.sharing && (self.active.is_some() || self.saved.is_some())
     }
 
     /// The save as a (path, time) pair, when there is one.
@@ -113,9 +139,11 @@ pub fn now_ms() -> f64 {
 }
 
 /// Reads the state file of the vault at `root`: the newer of the plugin's current and
-/// legacy files. `None` when both are missing or invalid.
+/// legacy files. `None` when both are missing or invalid (or dated far in the future,
+/// which must not hide the good one).
 pub fn read(root: &Path) -> Option<PresenceState> {
-    STATE_PATHS.iter().filter_map(|rel| read_one(root, rel)).max_by(|a, b| a.updated.total_cmp(&b.updated))
+    let latest = now_ms() + MAX_AHEAD.as_secs_f64() * 1000.0;
+    STATE_PATHS.iter().filter_map(|rel| read_one(root, rel)).filter(|s| s.updated <= latest).max_by(|a, b| a.updated.total_cmp(&b.updated))
 }
 
 fn read_one(root: &Path, rel: &str) -> Option<PresenceState> {
@@ -140,14 +168,16 @@ fn is_foreign(state: &PresenceState, dir: &Path) -> bool {
 
 /// The graph node for a vault-relative note path ("Folder/Note.md"), following the
 /// reader's id rules: the basename, or for duplicated basenames the path without
-/// ".md" ("./Note" at the root). Ghosts never match.
+/// ".md" ("./Note" at the root). Ghosts never match, and neither does a note of the same
+/// name in another top-level folder: the open note may be one the wallpaper hides.
 pub fn node_for_path(graph: &Graph, rel: &str) -> Option<usize> {
     let rel = rel.trim_start_matches('/');
     let stem = rel.strip_suffix(".md")?;
     let basename = stem.rsplit('/').next().unwrap_or(stem);
     let qualified = if stem.contains('/') { stem.to_string() } else { format!("./{stem}") };
+    let folder = stem.split_once('/').map(|(top, _)| top);
     let find = |id: &str| graph.nodes.iter().position(|n| !n.ghost && n.id == id);
-    find(&qualified).or_else(|| find(basename))
+    find(&qualified).or_else(|| find(basename).filter(|&i| graph.nodes[i].folder.as_deref() == folder))
 }
 
 /// Keeps the watch alive; dropping it stops watching.
@@ -295,6 +325,36 @@ mod tests {
     }
 
     #[test]
+    fn a_state_from_the_future_is_ignored() {
+        for updated in ["1e22", "1e300", "1762486400000"] {
+            let s = state(&format!(r#"{{"version":1,"active":"A.md","updated":{updated}}}"#));
+            assert!(!s.is_fresh(T), "{updated}");
+            assert!(s.fresh_for(T) <= Duration::from_secs(600), "{updated}: a wait a timer can hold");
+        }
+        let s = state(r#"{"version":1,"active":"A.md","updated":1762400000000}"#);
+        assert_eq!(s.fresh_for(T + 60_000.0), Duration::from_secs(240));
+        assert_eq!(s.fresh_for(T + 3_600_000.0), Duration::ZERO);
+        let dir = tempfile::tempdir().unwrap();
+        for (rel, updated) in [(STATE_PATH, 1e300), (LEGACY_STATE_PATH, T)] {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, format!(r#"{{"version":1,"updated":{updated:e}}}"#)).unwrap();
+        }
+        assert_eq!(read(dir.path()).map(|s| s.updated), Some(T), "the bad file doesn't hide the good one");
+    }
+
+    #[test]
+    fn a_plugin_that_shares_nothing_reports_nothing() {
+        let open = r#""version":1,"active":"A.md","updated":1762400000000"#;
+        assert!(state(&format!("{{{open}}}")).reports(T), "older plugins don't say");
+        assert!(state(&format!("{{{open},\"sharing\":true}}")).reports(T));
+        assert!(!state(&format!("{{{open},\"sharing\":false}}")).reports(T));
+        assert!(!state(&format!("{{{open}}}")).reports(T + 3_600_000.0), "stale");
+        let off = r#"{"version":1,"active":null,"links":[],"saved":null,"savedAt":null,"updated":1762400000000}"#;
+        assert!(!state(off).reports(T), "what older plugins write when switched off");
+    }
+
+    #[test]
     fn maps_paths_to_nodes_like_the_reader() {
         let dir = tempfile::tempdir().unwrap();
         let w = |rel: &str, body: &str| {
@@ -313,6 +373,10 @@ mod tests {
         assert_eq!(id("Missing.md"), None, "ghosts don't match");
         assert_eq!(id("c/Absent.md"), None);
         assert_eq!(id("b/Unique.canvas"), None);
+        // An open note the wallpaper leaves out isn't its namesake elsewhere.
+        assert_eq!(id("Templates/Unique.md"), None);
+        assert_eq!(id("Unique.md"), None);
+        assert_eq!(id("b/deeper/Unique.md"), Some("Unique"), "only the top folder is known");
     }
 
     #[test]

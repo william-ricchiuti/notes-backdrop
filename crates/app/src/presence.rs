@@ -55,9 +55,14 @@ impl Presence {
         Some((s.active.as_deref()?, &s.links))
     }
 
-    /// True while a fresh state from the plugin is in hand (Obsidian is open).
+    /// True while the plugin reports what you do (Obsidian is open and sharing is on).
     pub fn live(&self, now_ms: f64) -> bool {
-        self.state.as_ref().is_some_and(|s| s.is_fresh(now_ms))
+        self.state.as_ref().is_some_and(|s| s.reports(now_ms))
+    }
+
+    /// Whether the picture may carry a highlight, fresh or not.
+    fn highlighting(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| s.active.is_some())
     }
 
     /// The open note, while the state is fresh.
@@ -95,8 +100,7 @@ impl Presence {
     /// When the current state goes stale, so the main loop can wake once for it.
     pub fn wake_at(&self, now_ms: f64) -> Option<Instant> {
         let s = self.state.as_ref()?;
-        let left = (s.fresh_until_ms() - now_ms).max(0.0);
-        Some(Instant::now() + Duration::from_secs_f64(left / 1000.0 + 0.05))
+        Some(Instant::now() + s.fresh_for(now_ms) + Duration::from_millis(50))
     }
 
     /// Applies the highlight to a freshly derived look, if a note is open.
@@ -132,6 +136,13 @@ impl crate::App {
             if let Some(id) = id {
                 self.burst_notes(vec![id]);
             }
+        }
+    }
+
+    /// Forgets the plugin's state (the folder closed), taking its highlight off the picture.
+    pub(crate) fn reset_presence(&mut self) {
+        if std::mem::take(&mut self.presence).highlighting() {
+            self.refresh_highlight();
         }
     }
 

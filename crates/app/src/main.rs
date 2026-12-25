@@ -86,8 +86,9 @@ enum AppEvent {
     Config(Box<Config>),
     Menu(MenuEvent),
     System(SysEvent),
-    /// The Obsidian plugin's state file changed (`None`: gone or unreadable).
-    Presence(Option<Box<vw_core::presence::PresenceState>>),
+    /// The Obsidian plugin's state file changed (`None`: gone or unreadable), in the vault
+    /// of open number `.0`.
+    Presence(u64, Option<Box<vw_core::presence::PresenceState>>),
     /// First run: time to open the folder picker (the sample graph is on screen, or
     /// the fallback timer fired).
     FirstRunPick,
@@ -596,7 +597,7 @@ impl App {
     /// with `ask`, the folder picker opens on it so one click grants access again.
     fn open_vault_or_ask(&mut self, ask: bool) {
         self._vault_watcher = None;
-        self.presence = Presence::default();
+        self.reset_presence();
         self.vault_retry = None;
         self.vault_gen += 1;
         let Some(path) = self.vault_path() else {
@@ -661,7 +662,7 @@ impl App {
                 self.send_graph(graph);
                 let proxy = self.proxy.clone();
                 self.presence = Presence::start(&path, move |s| {
-                    let _ = proxy.send_event(AppEvent::Presence(s.map(Box::new)));
+                    let _ = proxy.send_event(AppEvent::Presence(generation, s.map(Box::new)));
                 });
             }
             Err(problem) => self.vault_problem(&path, problem),
@@ -676,7 +677,7 @@ impl App {
         self._vault_watcher = None;
         // A graph the old watcher already sent must not replace the last good picture.
         self.vault_gen += 1;
-        self.presence = Presence::default();
+        self.reset_presence();
         self.folder = FolderInfo { path: Some(tilde_path(path)), problem: Some(status.clone()), ..self.folder.clone() };
         self.send_folder();
         self.set_vault_status(Some(status));
@@ -1551,7 +1552,12 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Opened { generation, path, result } => self.on_opened(generation, path, result),
             AppEvent::Layout(epoch, f) => self.on_layout(epoch, *f),
             AppEvent::Config(c) => self.on_config(*c),
-            AppEvent::Presence(s) => self.on_presence(s.map(|s| *s)),
+            AppEvent::Presence(generation, s) => {
+                // Not the state of a folder that has been left since.
+                if generation == self.vault_gen {
+                    self.on_presence(s.map(|s| *s));
+                }
+            }
             AppEvent::Menu(e) => {
                 if let Some(action) = self.menu.as_ref().and_then(|m| m.action(&e)) {
                     self.on_action(action, event_loop);
