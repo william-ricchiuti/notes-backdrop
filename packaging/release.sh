@@ -10,12 +10,19 @@
 #                  the appcast is an unsigned test appcast.
 #   --no-appstore  skip the App Store package (CI uses this; the App Store build needs
 #                  different certificates).
+#   --no-ci-check  release although CI hasn't passed on this commit (or can't be asked).
+#   --prebuilt     don't compile: sign and package the "dist/Notes Backdrop.app" that
+#                  build-app.sh made. For CI, where the build runs in a job without secrets.
+#   --no-appcast   stop after the DMG; the feed is made separately (CI does this).
 #   --bump-only    only set the version in crates/app/Cargo.toml and Cargo.lock, then stop
 #                  (for releasing by tag: bump, commit, tag, push).
 #
+# If a real run fails, the version bump is undone too, so it can simply be run again.
+#
 # Real run needs (see docs/release-checklist.md, "One-time setup"):
 #   the real SPARKLE_PUBLIC_ED_KEY in packaging/sparkle.env (checked first)
-#   a "## [<version>]" section in CHANGELOG.md, a clean tree, HEAD on origin/main
+#   a "## [<version>]" section in CHANGELOG.md, a clean tree, HEAD on origin/main,
+#   CI passed on HEAD, and a build number above every one in the published feed
 #   VW_SIGN_IDENTITY                          "Developer ID Application: Name (TEAMID)"
 #   VW_NOTARY_PROFILE, or VW_NOTARY_KEY_PATH + VW_NOTARY_KEY_ID + VW_NOTARY_ISSUER
 #   a Sparkle key for make-appcast.sh: VW_SPARKLE_PRIVATE_KEY, VW_SPARKLE_KEY_FILE, or the
@@ -34,16 +41,22 @@ DIST="$ROOT/dist"
 REPO="william-ricchiuti/notes-backdrop"
 APP_TOML="crates/app/Cargo.toml"
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; }
 
 VERSION=""
 DRY_RUN=0
 APPSTORE=1
+CI_CHECK=1
+PREBUILT=0
+MAKE_APPCAST=1
 BUMP_ONLY=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) DRY_RUN=1 ;;
     --no-appstore) APPSTORE=0 ;;
+    --no-ci-check) CI_CHECK=0 ;;
+    --prebuilt) PREBUILT=1 ;;
+    --no-appcast) MAKE_APPCAST=0 ;;
     --bump-only) BUMP_ONLY=1 ;;
     -h | --help) usage; exit 0 ;;
     -*) echo "error: unknown option $arg" >&2; usage >&2; exit 64 ;;
@@ -66,6 +79,11 @@ PRERELEASE=""
 [[ "$VERSION" == *-* ]] && PRERELEASE="--prerelease"
 # shellcheck source=sparkle.env
 source "$PKG/sparkle.env"
+# shellcheck source=feed.sh
+source "$PKG/feed.sh"
+# Only make-appcast.sh needs the Sparkle key. Take it out of the environment, so the build
+# (dependencies' build scripts and proc macros) can't read it.
+export -n VW_SPARKLE_PRIVATE_KEY 2>/dev/null || true
 # The Sparkle feed lives on its own release (tag $SPARKLE_APPCAST_TAG), so its URL always
 # exists, whatever the newest version release is (packaging/README.md, "Updates").
 FEED_URL="https://github.com/$REPO/releases/download/$SPARKLE_APPCAST_TAG/appcast.xml"
@@ -73,10 +91,31 @@ FEED_URL="https://github.com/$REPO/releases/download/$SPARKLE_APPCAST_TAG/appcas
 step() { printf '\n==> [release] %s\n' "$*"; }
 skip() { printf '    [dry-run] skipped: %s\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
+# This version's CHANGELOG section, up to the next "## [" heading or the trailing link
+# definitions ("[1.0.0]: https://..."), which mean nothing in release notes.
+changelog_section() {
+  awk -v v="## [$VERSION]" 'index($0, v) == 1 {on=1; next} /^## \[/ || /^\[[^]]+\]: / {on=0} on' CHANGELOG.md
+}
 # A dry run reports what would stop a real one and carries on.
 check_fail() {
   if ((DRY_RUN)); then echo "    warning (a real run stops here): $*"; else die "$*"; fi
 }
+
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/vw-release.XXXXXX")"
+PREVIOUS_FEED="$SCRATCH/previous-appcast.xml"
+BUMPED=0
+# Undo the version bump after a dry run, and after a real run that failed: left in place, it
+# would make the next try stop at "uncommitted changes".
+finish() {
+  local rc=$?
+  if ((BUMPED && (DRY_RUN || rc != 0))); then
+    cp "$SCRATCH/Cargo.toml.app" "$ROOT/$APP_TOML"
+    cp "$SCRATCH/Cargo.lock" "$ROOT/Cargo.lock"
+    echo "==> [release] restored $APP_TOML and Cargo.lock to $OLD_VERSION"
+  fi
+  rm -rf "$SCRATCH"
+}
+trap finish EXIT
 
 if ((BUMP_ONLY && DRY_RUN)); then
   die "--bump-only and --dry-run don't go together"
@@ -109,19 +148,35 @@ if ((!BUMP_ONLY)); then
   fi
   # New builds, the appcast and the cask point at $REPO directly, so it has to exist under that
   # name (checked without following GitHub's redirects for renamed repositories).
-  REPO_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$REPO" || true)"
-  if [[ "$REPO_STATUS" == 200 ]]; then
-    echo "    GitHub repo $REPO exists"
-  else
-    check_fail "https://api.github.com/repos/$REPO answered $REPO_STATUS, not 200: rename the GitHub repo to $REPO first (Settings > General > Repository name)"
+  # Only a clear "no such repo" or "moved" is a reason to stop: GitHub also answers 403 or 429
+  # when a shared address is over its anonymous limit.
+  REPO_STATUS=""
+  if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+    # gh follows the redirect of a renamed repository, so compare the name it ends up with.
+    if REPO_NAME="$(gh api "repos/$REPO" --jq .full_name 2>&1)"; then
+      if [[ "$REPO_NAME" == "$REPO" ]]; then REPO_STATUS=200; else REPO_STATUS=301; fi
+    elif [[ "$REPO_NAME" == *"HTTP 404"* ]]; then
+      REPO_STATUS=404
+    fi
   fi
-  if grep -qF "## [$VERSION]" CHANGELOG.md; then
-    echo "    CHANGELOG.md has a [$VERSION] section"
-  else
+  [[ -n "$REPO_STATUS" ]] ||
+    REPO_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$REPO" || true)"
+  case "$REPO_STATUS" in
+    200) echo "    GitHub repo $REPO exists" ;;
+    301 | 404) check_fail "https://api.github.com/repos/$REPO answered $REPO_STATUS, not 200: rename the GitHub repo to $REPO first (Settings > General > Repository name)" ;;
+    *) echo "    warning: couldn't check that the GitHub repo $REPO exists (GitHub answered ${REPO_STATUS:-nothing}); carrying on" ;;
+  esac
+  if ! grep -qF "## [$VERSION]" CHANGELOG.md; then
     check_fail "CHANGELOG.md has no '## [$VERSION]' section; move the Unreleased notes under it"
+  elif [[ -z "$(changelog_section | tr -d '[:space:]')" ]]; then
+    check_fail "CHANGELOG.md's '## [$VERSION]' section is empty; the release notes would be blank"
+  else
+    echo "    CHANGELOG.md has a [$VERSION] section"
   fi
 fi
-for tool in cargo rustup lipo hdiutil shasum git; do
+TOOLS=(hdiutil shasum git)
+((PREBUILT)) || TOOLS+=(cargo rustup lipo)
+for tool in "${TOOLS[@]}"; do
   command -v "$tool" >/dev/null || die "$tool not found"
 done
 DIRTY="$(git status --porcelain --untracked-files=no)"
@@ -154,11 +209,42 @@ if ((!BUMP_ONLY)); then
     # Dry run: build anyway, from whatever commit this is.
     export VW_BUILD_FROM_ANY_COMMIT=1
   fi
+  # Both would end up in the app; build-app.sh takes them for local tests.
+  for v in VW_BUILD_NUMBER VW_VERSION; do
+    [[ -z "${!v:-}" ]] || check_fail "$v is set (a test override); unset it for a release"
+  done
+  # Sparkle offers an update only when its CFBundleVersion is higher than the installed one. A
+  # lower number would never be offered to anyone; read the feed now, before the long build.
+  if vw_fetch_feed "$REPO" "$SPARKLE_APPCAST_TAG" "$FEED_URL" "$PREVIOUS_FEED" 2>"$SCRATCH/feed-error"; then
+    if [[ -f "$PREVIOUS_FEED" ]]; then
+      PUBLISHED_BUILD="$(vw_feed_highest_build "$PREVIOUS_FEED")"
+      if [[ -n "${BUILD_NUMBER:-}" ]] && ((BUILD_NUMBER <= PUBLISHED_BUILD)); then
+        check_fail "build number $BUILD_NUMBER isn't higher than $PUBLISHED_BUILD, the highest in the published feed, so Sparkle would never offer this release. Release from an up-to-date main"
+      else
+        echo "    published feed: highest build number $PUBLISHED_BUILD"
+      fi
+    fi
+  else
+    check_fail "$(cat "$SCRATCH/feed-error")"
+  fi
+  # The tests don't run here, so CI has to have run them on this commit.
+  if ((!CI_CHECK)); then
+    echo "    warning: --no-ci-check: not asking whether CI passed on this commit"
+  elif "$PKG/ci-green.sh"; then
+    echo "    CI passed"
+  else
+    check_fail "CI hasn't passed on this commit (above). Wait for it or fix it; --no-ci-check releases anyway"
+  fi
+  if ((APPSTORE)) && [[ -s "$PKG/appstore/marketing-version" ]]; then
+    echo "    App Store version: $(tr -d '[:space:]' <"$PKG/appstore/marketing-version") (raise it in packaging/appstore/marketing-version if the store already has it)"
+  fi
   # Licence notices shipped in the app and the DMG (packaging/notices.sh). The version CI
   # installs (.github/workflows/*.yml, CARGO_ABOUT_VERSION); other versions may word the
   # output differently and fail the check.
   CARGO_ABOUT_VERSION=0.9.3
-  if command -v cargo-about >/dev/null; then
+  if ((PREBUILT)); then
+    echo "    licence notices: checked where the app was built"
+  elif command -v cargo-about >/dev/null; then
     if "$PKG/notices.sh" --check; then
       echo "    THIRD-PARTY-NOTICES.txt is up to date"
     else
@@ -179,20 +265,12 @@ OLD_VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$
 if [[ "$OLD_VERSION" == "$VERSION" ]]; then
   echo "    already $VERSION"
 else
-  if ((DRY_RUN)); then
-    BACKUP="$(mktemp -d "${TMPDIR:-/tmp}/vw-release.XXXXXX")"
-    cp "$APP_TOML" "$BACKUP/Cargo.toml.app"
-    cp Cargo.lock "$BACKUP/Cargo.lock"
-    restore() {
-      cp "$BACKUP/Cargo.toml.app" "$ROOT/$APP_TOML"
-      cp "$BACKUP/Cargo.lock" "$ROOT/Cargo.lock"
-      rm -rf "$BACKUP"
-      echo "==> [release] dry run: restored $APP_TOML and Cargo.lock to $OLD_VERSION"
-    }
-    trap restore EXIT
-  fi
+  ((!PREBUILT)) || die "--prebuilt needs $APP_TOML to say $VERSION already (it says $OLD_VERSION)"
+  cp "$APP_TOML" "$SCRATCH/Cargo.toml.app"
+  cp Cargo.lock "$SCRATCH/Cargo.lock"
+  BUMPED=1
   # Only the first `version =` line, which is [package].
-  sed -i '' "1,/^version[[:space:]]*=/s/^version[[:space:]]*=.*/version = \"$VERSION\"/" "$APP_TOML"
+  sed "1,/^version[[:space:]]*=/s/^version[[:space:]]*=.*/version = \"$VERSION\"/" "$SCRATCH/Cargo.toml.app" >"$APP_TOML"
   # Rewrite the workspace member's entry in Cargo.lock, nothing else.
   cargo update --offline --workspace >/dev/null 2>&1 || cargo update --workspace >/dev/null
   echo "    $OLD_VERSION -> $VERSION"
@@ -221,9 +299,25 @@ else
     die "$APP_TOML has no 'updater' feature; the direct build must include Sparkle"
   fi
 fi
-step "build the direct app (features: ${FEATURES:-default})"
-VW_FEATURES="$FEATURES" "$PKG/build-app.sh"
 APP="$DIST/Notes Backdrop.app"
+if ((PREBUILT)); then
+  step "use the app already built in dist/"
+  [[ -f "$APP/Contents/Info.plist" ]] || die "$APP not found; run packaging/build-app.sh first"
+  # Sign only what this commit says it is.
+  while read -r key want; do
+    got="$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Contents/Info.plist" 2>/dev/null || true)"
+    [[ "$got" == "$want" ]] || die "$APP has $key '$got', not '$want'"
+  done <<EOF
+VWVersion $VERSION
+CFBundleVersion ${BUILD_NUMBER:-}
+SUFeedURL $SPARKLE_FEED_URL
+SUPublicEDKey $SPARKLE_PUBLIC_ED_KEY
+EOF
+  echo "    version, build number, feed and key match this commit"
+else
+  step "build the direct app (features: ${FEATURES:-default})"
+  VW_FEATURES="$FEATURES" "$PKG/build-app.sh"
+fi
 
 # ---------------------------------------------------------------------------------------
 # 3. Sign
@@ -268,9 +362,13 @@ else
   "$PKG/notarize.sh" "$DMG"
 fi
 
+NOTES="$DIST/release-notes-$VERSION.md"
+changelog_section >"$NOTES"
+grep -q '[^[:space:]]' "$NOTES" || echo "Notes Backdrop $VERSION" >"$NOTES"
+
 # The checksum is taken after stapling: stapling changes the file.
 SHA256="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
-DMG_BYTES="$(stat -f %z "$DMG")"
+DMG_BYTES="$(wc -c <"$DMG" | tr -d ' ')"
 
 # ---------------------------------------------------------------------------------------
 # 6. Sparkle appcast
@@ -307,81 +405,38 @@ XML
 # from a leftover file: a real run starts from the published feed (its signed items are the
 # update history) or, for the very first release, from nothing.
 rm -f "$APPCAST"
-fetch_previous_appcast() {
-  local tmp code why
-  if [[ "${VW_PREVIOUS_APPCAST:-}" == none ]]; then
-    echo "    VW_PREVIOUS_APPCAST=none: starting a new feed (only right for the very first release)"
-    return
-  fi
-  if [[ -n "${VW_PREVIOUS_APPCAST:-}" ]]; then
-    [[ -f "$VW_PREVIOUS_APPCAST" ]] || die "VW_PREVIOUS_APPCAST=$VW_PREVIOUS_APPCAST doesn't exist"
-    cp "$VW_PREVIOUS_APPCAST" "$APPCAST"
-    echo "    starting from VW_PREVIOUS_APPCAST ($VW_PREVIOUS_APPCAST)"
-    return
-  fi
-  # Starting a new feed once the `appcast` release exists would publish a one-item feed and
-  # drop every older version's item, so a new feed is only started when gh can see the repo
-  # and says the release isn't there. Anything less certain stops the run.
-  if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
-    # Works while the repo is private, too. gh reports "release not found" for any 404,
-    # including a repo the token can't see, so check the repo first.
-    why="$(gh repo view "$REPO" --json name 2>&1)" ||
-      die "gh can't see $REPO ($why); log in with access to it, or set VW_PREVIOUS_APPCAST to the current feed"
-    if why="$(gh release view "$SPARKLE_APPCAST_TAG" --repo "$REPO" --json tagName 2>&1)"; then
-      gh release download "$SPARKLE_APPCAST_TAG" --repo "$REPO" --pattern appcast.xml --output "$APPCAST" ||
-        die "release $SPARKLE_APPCAST_TAG exists but its appcast.xml couldn't be downloaded; set VW_PREVIOUS_APPCAST to the current feed"
-      echo "    starting from the published feed (release $SPARKLE_APPCAST_TAG)"
-    elif grep -qi 'release not found' <<<"$why"; then
-      echo "    no $SPARKLE_APPCAST_TAG release yet: this is the first release, starting a new feed"
-    else
-      die "couldn't look up release $SPARKLE_APPCAST_TAG ($why); set VW_PREVIOUS_APPCAST to the current feed"
-    fi
-    return
-  fi
-  # No usable gh: only a downloaded feed is good enough. A 404 here can't tell "no feed yet"
-  # from "no access" (a private repo answers 404), so it stops the run too.
-  tmp="$(mktemp "${TMPDIR:-/tmp}/vw-appcast-prev.XXXXXX")"
-  code="$(curl -sSL -o "$tmp" -w '%{http_code}' "$FEED_URL" || true)"
-  case "$code" in
-    200) mv "$tmp" "$APPCAST"; echo "    starting from the published feed ($FEED_URL)" ;;
-    404)
-      rm -f "$tmp"
-      die "$FEED_URL: 404, and gh isn't installed or logged in, so it can't be told whether the feed is missing or just not visible. Log in with gh, set VW_PREVIOUS_APPCAST to the current feed, or, for the very first release only, VW_PREVIOUS_APPCAST=none"
-      ;;
-    *) rm -f "$tmp"; die "couldn't download $FEED_URL (HTTP ${code:-none}); set VW_PREVIOUS_APPCAST to the current feed" ;;
-  esac
-}
-if [[ -x "$PKG/make-appcast.sh" ]]; then
+if ((!MAKE_APPCAST)); then
+  echo "    skipped (--no-appcast)"
+elif [[ -x "$PKG/make-appcast.sh" ]]; then
   if ((DRY_RUN)); then
     echo "    dry run: a new, unsigned feed holding just this version"
     "$PKG/make-appcast.sh" "$DMG" "$VERSION" --out "$APPCAST" --unsigned
   else
-    fetch_previous_appcast
-    "$PKG/make-appcast.sh" "$DMG" "$VERSION" --out "$APPCAST"
+    [[ ! -f "$PREVIOUS_FEED" ]] || cp "$PREVIOUS_FEED" "$APPCAST"
+    VW_SPARKLE_PRIVATE_KEY="${VW_SPARKLE_PRIVATE_KEY:-}" \
+      "$PKG/make-appcast.sh" "$DMG" "$VERSION" --out "$APPCAST" --notes "$NOTES"
   fi
 else
   # Only reachable in a dry run; the preflight stops a real run.
   echo "    packaging/make-appcast.sh not found; writing an unsigned TEST appcast"
   write_test_appcast
 fi
-[[ -f "$APPCAST" ]] || die "expected $APPCAST"
-if command -v xmllint >/dev/null; then
-  xmllint --noout "$APPCAST"
-fi
-# Every <item>, old and new, must carry an EdDSA signature: Sparkle refuses an unsigned one.
-read -r ITEMS UNSIGNED_ITEMS < <(awk '
-  /<item[ >]/ {n++; inside=1; signed=0}
-  inside && /sparkle:edSignature=/ {signed=1}
-  /<\/item>/ {if (inside && !signed) bad++; inside=0}
-  END {print n+0, bad+0}' "$APPCAST")
-if ((ITEMS == 0)); then
-  die "$APPCAST has no <item>"
-elif ((UNSIGNED_ITEMS == 0)); then
-  echo "    appcast: $ITEMS item(s), all signed (sparkle:edSignature)"
-elif ((DRY_RUN)); then
-  echo "    appcast: $UNSIGNED_ITEMS of $ITEMS item(s) UNSIGNED (expected for a dry run)"
-else
-  die "$APPCAST: $UNSIGNED_ITEMS of $ITEMS <item>s have no sparkle:edSignature"
+if ((MAKE_APPCAST)); then
+  [[ -f "$APPCAST" ]] || die "expected $APPCAST"
+  if command -v xmllint >/dev/null; then
+    xmllint --noout "$APPCAST"
+  fi
+  # Every <item>, old and new, must carry an EdDSA signature: Sparkle refuses an unsigned one.
+  read -r ITEMS UNSIGNED_ITEMS < <(vw_feed_count_items "$APPCAST")
+  if ((ITEMS == 0)); then
+    die "$APPCAST has no <item>"
+  elif ((UNSIGNED_ITEMS == 0)); then
+    echo "    appcast: $ITEMS item(s), all signed (sparkle:edSignature)"
+  elif ((DRY_RUN)); then
+    echo "    appcast: $UNSIGNED_ITEMS of $ITEMS item(s) UNSIGNED (expected for a dry run)"
+  else
+    die "$APPCAST: $UNSIGNED_ITEMS of $ITEMS <item>s have no sparkle:edSignature"
+  fi
 fi
 
 # ---------------------------------------------------------------------------------------
@@ -423,12 +478,6 @@ fi
 # ---------------------------------------------------------------------------------------
 # 8. What to run next
 # ---------------------------------------------------------------------------------------
-NOTES="$DIST/release-notes-$VERSION.md"
-# This version's section, up to the next "## [" heading or the trailing link definitions
-# ("[1.0.0]: https://..."), which mean nothing in a GitHub Release body.
-awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[[^]]+\]: / {on=0} on' CHANGELOG.md >"$NOTES"
-[[ -s "$NOTES" ]] || echo "Notes Backdrop $VERSION" >"$NOTES"
-
 cat <<EOF
 
 ==> [release] done$( ((DRY_RUN)) && echo ' (DRY RUN: unsigned, not notarized, nothing uploaded)')
@@ -440,7 +489,17 @@ cat <<EOF
     pkg      $APPSTORE_PKG}
 EOF
 
-if [[ -n "$PRERELEASE" ]]; then
+# In CI the workflow does the rest.
+((MAKE_APPCAST)) || exit 0
+
+if [[ -n "$PRERELEASE" ]] && grep -q '<sparkle:channel>' "$APPCAST"; then
+  cat <<EOF
+
+    Note: this feed holds a beta on Sparkle's "beta" channel (make-appcast.sh puts betas there
+    once a stable version is out). Copies of the app that don't ask for that channel aren't
+    offered it; people get it from the GitHub page.
+EOF
+elif [[ -n "$PRERELEASE" ]]; then
   cat <<EOF
 
     Note: $VERSION is marked a GitHub pre-release. The Sparkle feed is the fixed
@@ -485,7 +544,8 @@ cat <<EOF
      gh release create $SPARKLE_APPCAST_TAG --repo $REPO --prerelease --latest=false \\
        --target "\$(git rev-parse HEAD)" --title "Sparkle update feed" \\
        --notes "appcast.xml for Notes Backdrop's automatic updates. Not a release; don't delete it."
-   gh release upload $SPARKLE_APPCAST_TAG "$APPCAST" --repo $REPO --clobber
+   curl -fsIL -o /dev/null https://github.com/$REPO/releases/download/$TAG/$(basename "$DMG") &&
+     gh release upload $SPARKLE_APPCAST_TAG "$APPCAST" --repo $REPO --clobber
    curl -fsSL $FEED_URL | grep -c '<item'   # the feed is live
 
 4. Bump the Homebrew cask in the tap (a clone of william-ricchiuti/homebrew-tap):
