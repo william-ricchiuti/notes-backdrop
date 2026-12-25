@@ -2,13 +2,16 @@
 //
 // It writes one small JSON file inside the vault,
 //   <vault>/.obsidian/plugins/notes-backdrop/state.json
-// which the app watches. Nothing leaves the machine: no port, no network.
+// which the app watches. The plugin opens no port and uses no network. The file is part
+// of the vault folder though, so whatever syncs or backs up that folder may copy it (see
+// "Synced vaults and git" in the README); it therefore names as little as it can.
 //
 // The file is written atomically (temp file + rename), debounced, and only when its
-// content changes, plus a heartbeat every couple of minutes so the app can tell
-// Obsidian is still open (it ignores a state older than five minutes).
+// content changes, plus a heartbeat every couple of minutes while a note is open, so the
+// app can tell Obsidian still is (it ignores a state older than five minutes). It is deleted
+// when sharing is off, the plugin is disabled or Obsidian quits.
 
-import { App, FileSystemAdapter, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile } from "obsidian";
+import { type App, FileSystemAdapter, Plugin, PluginSettingTab, Setting, type TAbstractFile, TFile } from "obsidian";
 import { promises as fs } from "fs";
 import * as path from "path";
 
@@ -16,66 +19,100 @@ import * as path from "path";
 const VERSION = 1;
 /// Coalesces a burst of events (switching notes fires several) into one write.
 const DEBOUNCE_MS = 250;
-/// Refreshes `updated` so the app knows the state is live. Must stay well under the
-/// app's staleness limit (5 minutes).
-const HEARTBEAT_MS = 2 * 60 * 1000;
+/// How often the heartbeat looks, and how old the file must be for it to be rewritten.
+/// Together they keep the file under 3 minutes old, well inside the app's limit of 5.
+const TICK_MS = 60 * 1000;
+const REFRESH_AFTER_MS = 110 * 1000;
+/// A save is news for a moment only (the app animates one at most 10 seconds old), so
+/// later writes leave it out.
+const SAVE_SHOWN_MS = 30 * 1000;
+/// Keeps the state file out of a vault's git history, and itself with it.
+const GITIGNORE = "# Written by the Notes Backdrop plugin. Which note is open doesn't belong in a repository.\nstate.json*\n.gitignore\n";
 
 interface Settings {
   enabled: boolean;
+  /// Folders (names or vault-relative paths) whose notes are never written to the file.
+  leaveOut: string[];
 }
 
 /// What the app reads. Paths are vault-relative with "/" separators, as Obsidian
 /// reports them ("Folder/Note.md").
 interface State {
   version: number;
-  /// The note in the active editor, or null when none (or the plugin is off).
+  /// The note in the active editor, or null when none (or it is in a left-out folder).
   active: string | null;
-  /// Obsidian's own resolved outgoing links of the active note (from
-  /// metadataCache.resolvedLinks), as vault-relative paths.
-  links: string[];
-  /// The note saved most recently while open in Obsidian, and when (ms since epoch).
+  /// The note saved in the last few seconds while open in Obsidian, and when (ms since epoch).
   saved: string | null;
   savedAt: number | null;
   /// When this state was written (ms since epoch).
   updated: number;
 }
 
+/// True when `file` is in one of the `leaveOut` folders: an entry is a folder's name, at
+/// any depth, or its path. The same rule as the app's "Ignored paths", minus the case.
+function isLeftOut(file: string, leaveOut: string[]): boolean {
+  const norm = (s: string) => s.normalize("NFC").toLowerCase();
+  const rel = norm(file);
+  return leaveOut.some((entry) => {
+    const e = norm(entry);
+    return rel === e || rel.startsWith(`${e}/`) || rel.split("/").includes(e);
+  });
+}
+
+/// The number the disk gives the plugin's folder. A synced copy of the state file on
+/// another computer sits in a folder with another number, which is how the app there knows
+/// that the open note isn't its own. Unlike the computer's name, it tells nobody anything.
+async function folderId(dir: string): Promise<string> {
+  return (await fs.stat(dir, { bigint: true })).ino.toString();
+}
+
 export default class NotesBackdropPlugin extends Plugin {
-  settings: Settings = { enabled: true };
+  settings: Settings = { enabled: true, leaveOut: [] };
   private saved: string | null = null;
   private savedAt: number | null = null;
   /// The last content written, without `updated`, to skip writes that change nothing.
   private lastKey = "";
   private lastWrite = 0;
   private timer: number | null = null;
-  private writing: Promise<void> = Promise.resolve();
+  /// Set on unload: nothing is written after it.
+  private closed = false;
+  /// Writes and the final delete, one after the other.
+  private queue: Promise<void> = Promise.resolve();
 
   async onload() {
-    this.settings = Object.assign({ enabled: true }, await this.loadData());
+    this.settings = Object.assign({ enabled: true, leaveOut: [] }, await this.loadData());
     this.addSettingTab(new NotesBackdropSettingTab(this.app, this));
 
     this.registerEvent(this.app.workspace.on("file-open", () => this.schedule()));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.schedule()));
     this.registerEvent(this.app.vault.on("modify", (f) => this.onModify(f)));
     this.registerEvent(this.app.vault.on("rename", () => this.schedule()));
-    // Links of the active note change as you type them.
-    this.registerEvent(
-      this.app.metadataCache.on("resolve", (f) => {
-        if (f.path === this.app.workspace.getActiveFile()?.path) this.schedule();
-      }),
-    );
-    this.registerInterval(window.setInterval(() => this.heartbeat(), HEARTBEAT_MS));
+    // Quitting doesn't unload plugins; Obsidian waits for the tasks added here.
+    this.registerEvent(this.app.workspace.on("quit", (tasks) => tasks.add(() => this.remove())));
+    this.registerInterval(window.setInterval(() => this.heartbeat(), TICK_MS));
+    // A file left behind by a crash goes, if sharing has since been turned off.
+    if (!this.settings.enabled) void this.remove();
     this.app.workspace.onLayoutReady(() => this.schedule());
   }
 
-  async onunload() {
-    if (this.timer !== null) window.clearTimeout(this.timer);
-    // Tell the app right away that nothing is open, instead of waiting for staleness.
-    await this.write(this.state(true), true);
+  onunload() {
+    this.closed = true;
+    void this.remove();
   }
 
   async setEnabled(on: boolean) {
     this.settings.enabled = on;
+    await this.saveData(this.settings);
+    if (on) this.schedule();
+    else await this.remove();
+  }
+
+  /// One folder per line, as typed in the settings.
+  async setLeaveOut(text: string) {
+    this.settings.leaveOut = text
+      .split("\n")
+      .map((l) => l.trim().replace(/^\/+|\/+$/g, ""))
+      .filter((l) => l !== "");
     await this.saveData(this.settings);
     this.schedule();
   }
@@ -98,71 +135,120 @@ export default class NotesBackdropPlugin extends Plugin {
     return open;
   }
 
+  /// Only an open note needs keeping fresh; "nothing open" may as well go stale.
   private heartbeat() {
-    if (Date.now() - this.lastWrite >= HEARTBEAT_MS - 1000) this.schedule(true);
+    if (Date.now() - this.lastWrite >= REFRESH_AFTER_MS && this.state().active !== null) void this.write(true);
   }
 
-  private schedule(force = false) {
+  private schedule() {
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = window.setTimeout(() => {
       this.timer = null;
-      void this.write(this.state(false), force);
+      void this.write(false);
     }, DEBOUNCE_MS);
   }
 
-  private state(closing: boolean): State {
-    const on = this.settings.enabled && !closing;
-    const file = on ? this.app.workspace.getActiveFile() : null;
-    const active = file && file.extension === "md" ? file.path : null;
-    const resolved = active ? this.app.metadataCache.resolvedLinks[active] : undefined;
+  private state(): State {
+    const now = Date.now();
+    const shown = (p: string | null) => (p !== null && !isLeftOut(p, this.settings.leaveOut) ? p : null);
+    const file = this.app.workspace.getActiveFile();
+    const recent = this.savedAt !== null && now - this.savedAt < SAVE_SHOWN_MS;
+    const saved = recent ? shown(this.saved) : null;
     return {
       version: VERSION,
-      active,
-      links: resolved ? Object.keys(resolved).filter((p) => p !== active).sort() : [],
-      saved: on ? this.saved : null,
-      savedAt: on ? this.savedAt : null,
-      updated: Date.now(),
+      active: file && file.extension === "md" ? shown(file.path) : null,
+      saved,
+      savedAt: saved === null ? null : this.savedAt,
+      updated: now,
     };
   }
 
-  /// Writes atomically: a temp file in the same folder, then a rename over the old one,
-  /// so the app never reads half a file. Writes are serialised.
-  private write(state: State, force: boolean): Promise<void> {
-    const { updated: _, ...rest } = state;
-    const key = JSON.stringify(rest);
-    if (!force && key === this.lastKey) return this.writing;
-    this.lastKey = key;
-    this.lastWrite = state.updated;
+  /// The plugin's own folder on disk.
+  private dir(): string | null {
     const adapter = this.app.vault.adapter;
-    if (!(adapter instanceof FileSystemAdapter) || !this.manifest.dir) return this.writing;
-    const dir = path.join(adapter.getBasePath(), this.manifest.dir);
-    const target = path.join(dir, "state.json");
-    const tmp = `${target}.tmp`;
-    const body = JSON.stringify(state, null, 2) + "\n";
-    this.writing = this.writing
-      .then(async () => {
-        await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(tmp, body, "utf8");
-        await fs.rename(tmp, target);
-      })
-      .catch((e) => console.error("notes-backdrop: could not write state.json", e));
-    return this.writing;
+    if (!(adapter instanceof FileSystemAdapter) || !this.manifest.dir) return null;
+    return path.join(adapter.getBasePath(), this.manifest.dir);
+  }
+
+  private enqueue(job: (dir: string) => Promise<void>): Promise<void> {
+    const dir = this.dir();
+    if (dir === null) return this.queue;
+    this.queue = this.queue.then(() => job(dir)).catch((e) => console.error("notes-backdrop: state.json", e));
+    return this.queue;
+  }
+
+  /// Writes atomically: a temp file in the same folder, then a rename over the old one,
+  /// so the app never reads half a file. Without `force`, only if something changed since
+  /// the last write that worked.
+  private write(force: boolean): Promise<void> {
+    return this.enqueue(async (dir) => {
+      if (this.closed || !this.settings.enabled) return;
+      const state = this.state();
+      const { updated, ...rest } = state;
+      const key = JSON.stringify(rest);
+      if (!force && key === this.lastKey) return;
+      // Before the first state file, so git never sees one. An existing file is left alone.
+      await fs.writeFile(path.join(dir, ".gitignore"), GITIGNORE, { flag: "wx" }).catch(() => {});
+      const target = path.join(dir, "state.json");
+      const body = JSON.stringify({ ...state, folderId: await folderId(dir) }, null, 2) + "\n";
+      await fs.writeFile(`${target}.tmp`, body, "utf8");
+      await fs.rename(`${target}.tmp`, target);
+      this.lastKey = key;
+      this.lastWrite = updated;
+    });
+  }
+
+  /// Deletes the state file: to the app that is the same as no plugin, so the highlight
+  /// goes and it watches for edits itself again. Runs after any write still under way.
+  /// Another computer's file (the vault is synced) is left to that computer.
+  private remove(): Promise<void> {
+    if (this.timer !== null) window.clearTimeout(this.timer);
+    this.timer = null;
+    return this.enqueue(async (dir) => {
+      const target = path.join(dir, "state.json");
+      this.lastKey = "";
+      await fs.rm(`${target}.tmp`, { force: true });
+      const text = await fs.readFile(target, "utf8").catch(() => null);
+      if (text === null) return;
+      if (await isForeign(text, dir)) return;
+      await fs.rm(target, { force: true });
+    });
+  }
+}
+
+/// True when `text` is a state another computer wrote.
+async function isForeign(text: string, dir: string): Promise<boolean> {
+  try {
+    const id = (JSON.parse(text) as { folderId?: unknown }).folderId;
+    return typeof id === "string" && id !== (await folderId(dir));
+  } catch {
+    return false;
   }
 }
 
 class NotesBackdropSettingTab extends PluginSettingTab {
-  constructor(
-    app: App,
-    private plugin: NotesBackdropPlugin,
-  ) {
+  private plugin: NotesBackdropPlugin;
+
+  constructor(app: App, plugin: NotesBackdropPlugin) {
     super(app, plugin);
+    this.plugin = plugin;
   }
 
   display(): void {
     this.containerEl.empty();
     new Setting(this.containerEl)
       .setName("Share the open note with the wallpaper")
-      .setDesc("Writes the open note's path to state.json in this plugin's folder. Nothing leaves your computer.")
+      .setDesc(
+        "Writes the open note's path to state.json in this plugin's folder. The plugin sends nothing anywhere, " +
+          "but if your vault is synced or in git, that file can be copied along with it.",
+      )
       .addToggle((t) => t.setValue(this.plugin.settings.enabled).onChange((v) => this.plugin.setEnabled(v)));
+    new Setting(this.containerEl)
+      .setName("Folders to leave out")
+      .setDesc(
+        "Notes in these folders are never written to state.json. One folder name or path per line. " +
+          "The plugin can't see which folders you ignore in Notes Backdrop, so list them here too.",
+      )
+      .addTextArea((t) => t.setValue(this.plugin.settings.leaveOut.join("\n")).onChange((v) => this.plugin.setLeaveOut(v)));
   }
 }
