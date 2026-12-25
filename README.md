@@ -1,48 +1,55 @@
 # Notes Backdrop
 
-Notes Backdrop: your notes link graph as a live Mac wallpaper.
+Notes Backdrop turns your notes into your Mac's desktop wallpaper. Every note is a dot, every
+link between two notes is a line, and the picture changes when you save a note.
 
-Notes Backdrop was previously called Constellate (and Vault Wallpaper before that).
+![The Night Sky look: about 2,800 notes drawn as stars, with thin lines for the links between them](packaging/appstore/screenshots/1-night-sky.jpg)
 
-Your notes, or any folder, as your Mac's desktop wallpaper. Point it at an Obsidian vault (or
-a Logseq, Dendron, Foam, Zettlr or org-roam folder, or plain Markdown with links): every note
-is a point, every link a line, and the picture updates as you write. Point it at any other
-folder and every file is a dot linked to its folder. It's a small native app that lives in
-the menu bar: no browser, no Node, no local server, no wallpaper host app.
-
-![Four of the five looks: Default, Night Sky, Aurora Lite and Ink & Paper](docs/phase6/all-themes.png)
-
-**Status: 1.0 beta.** macOS 13 Ventura or later, Apple Silicon or Intel.
+It reads Obsidian vaults, Logseq, Dendron, Foam, Zettlr and org-roam folders, and any folder
+of linked Markdown. Point it at an ordinary folder instead and every file becomes a dot. It
+runs from the menu bar, it's free and open source, and it needs macOS 13 or later on an Apple
+Silicon or Intel Mac.
 
 ## Install
 
-### From the DMG
+Install one version, not two. Each keeps its own settings, and both would draw a wallpaper.
 
-1. Download `Notes-Backdrop-<version>.dmg` from
-   [Releases](https://github.com/william-ricchiuti/notes-backdrop/releases).
-2. Open it and drag **Notes Backdrop** to **Applications**.
-3. Open Notes Backdrop from Applications. A small graph icon (three linked dots) appears in
-   the menu bar. The app has no Dock icon unless you turn on **Show in Dock** in Settings.
+- **Mac App Store:** [get it free](https://apps.apple.com/us/app/constellate-graph-wallpaper/id6833131874).
+  It's listed there under its old name, "Constellate: Graph Wallpaper", until its next update.
+- **Download (1.0 beta):** get `Notes-Backdrop-<version>.dmg` from
+  [Releases](https://github.com/william-ricchiuti/notes-backdrop/releases), open it and drag
+  **Notes Backdrop** to **Applications**.
+- **Homebrew (the same beta):**
 
-### With Homebrew
+  ```bash
+  brew trust --cask william-ricchiuti/tap/notes-backdrop
+  brew install --cask william-ricchiuti/tap/notes-backdrop
+  ```
 
-Homebrew 7 and later only load casks from other people's taps once you trust them, so the
-first command does that for this one cask:
+  The first command tells Homebrew you trust this one cask, which Homebrew 7 and later ask for.
 
-```bash
-brew trust --cask william-ricchiuti/tap/notes-backdrop
-brew install --cask william-ricchiuti/tap/notes-backdrop
-```
+Open the app and choose a folder. After that, look for an icon of three linked dots in the menu
+bar: Settings and everything else are there. If you can't see it, open the app again and
+Settings opens.
 
-Updates come from the app itself (Check for Updates…), so `brew upgrade` leaves it alone.
+## Common questions
 
-### Coming from Constellate
+**Does it change my notes?** No. It only reads them.
 
-The first time Notes Backdrop opens, it copies Constellate's settings, custom presets and
-layout from `~/Library/Application Support/Constellate/` and leaves the originals where they
-are. If Constellate is still running it says so: quit it and move `Constellate.app` to the
-Bin. Turn **Start at Login** on again if you used it. Pictures you exported stay in
-`~/Pictures/Constellate/`.
+**Does anything leave my Mac?** Not your notes. The download and Homebrew versions ask GitHub
+once a day whether there's an update. The App Store version makes no network connections. More
+under [Privacy](#privacy).
+
+**Will it slow my Mac down?** It draws only when something changes, and not at all while
+windows cover it. Memory depends on how many notes you have: about 70 MB for 2,600 notes. See
+[Memory](#memory).
+
+**Does Obsidian need to be open?** No.
+
+**Windows or Linux?** Use the [web version](https://github.com/william-ricchiuti/notes-backdrop-web).
+
+**Was it called something else?** Constellate, and Vault Wallpaper before that. See
+[Coming from Constellate](#coming-from-constellate).
 
 ## First run
 
@@ -52,12 +59,28 @@ built-in sample graph. It reads the folder, lays out the graph and draws it behi
 desktop icons, on every Space and every display. The layout is cached, so later launches
 don't have to lay it out again.
 
-New installs start still: the picture only changes when your notes do. Motion (glow that
-breathes, edit effects) is opt-in in Settings.
+When you choose your first folder, motion is off: the picture changes only when your notes do.
+Turn it on with **Motion** in Settings for a glow that breathes or a short effect when you save
+a note. Most of the ready-made presets turn motion on too, so check that setting after you pick
+one. In Low Power Mode nothing moves. On battery nothing moves either, unless Motion is set to
+Showcase.
 
 If the folder isn't there (an unplugged drive, a folder that was moved), the menu's top
 line says **Folder not found** and the app looks for it again when a drive is mounted and every
 minute until it's back.
+
+### Coming from Constellate
+
+**From the download or Homebrew:** the first time Notes Backdrop opens, it copies
+Constellate's settings, custom presets and layout from
+`~/Library/Application Support/Constellate/` and leaves the originals where they are. If
+Constellate is still running it says so: quit it and move `Constellate.app` to the Bin. Turn
+**Start at Login** on again if you used it. Pictures you exported stay in
+`~/Pictures/Constellate/`.
+
+**From the App Store:** wait for the update there, which keeps your settings. The download
+can't read the App Store version's settings, and it will say "Constellate is still running" if
+both are open.
 
 ## What it reads
 
@@ -65,29 +88,38 @@ The app looks at the folder you choose and picks how to read it:
 
 | Folder | How it's read |
 |---|---|
-| **Obsidian vault** (has `.obsidian/`, here or in a parent folder) | Notes and `[[wikilinks]]`, tags and folders, exactly as before. |
+| **Obsidian vault** (has `.obsidian/`, here or in a parent folder) | `.md` notes, `[[wikilinks]]`, tags and folders. Links written as `[text](note.md)` are not drawn. |
 | **Logseq** (`logseq/config.edn`) | Pages and journals, `[[page]]` and `#tag` links, aliases, namespaces. |
 | **Dendron** (`dendron.yml`) | Notes and wikilinks; `a.b.c` hangs under `a.b` and `a`. |
 | **Foam, Zettlr, org-roam, plain Markdown with links** | `.md`, `.markdown` and `.org` notes; wikilinks, `[text](note.md)` links, reference links, org `file:` and `id:` links. |
-| **Any other folder** | Every file is a dot linked to its folder, coloured by file type. Files are never opened, only listed. |
+| **Any other folder** | Every file is a dot linked to its folder, coloured by file type. Only names, sizes and dates are used. |
 
-Settings → Folder shows what was detected and why, and **Read as** overrides it. In
-any-folder mode, nodes can also be sized by file size instead of link count.
+Settings → Folder shows what was detected and why, and **Read as** overrides it. To tell a
+notes folder from any other folder, the app opens up to 200 of its Markdown or org files and
+looks for links. Set **Read as** to any folder and it opens none. In any-folder mode, dots can
+also be sized by file size instead of link count.
 
-Big folders are fine: outside Obsidian vaults the graph holds at most 35,000 files (the menu
-says so when a folder has more), and folders like `node_modules`, `build`, `dist`, `target`,
-`Pods`, caches and `~/Library` are skipped.
+Outside Obsidian vaults the graph holds at most 35,000 files (the menu says so when a folder
+has more), and folders like `node_modules`, `build`, `dist`, `target`, `Pods`, caches and
+`~/Library` are skipped. The App Store version 1.0 doesn't skip `~/Library`, so don't choose your
+whole home folder there. Obsidian vaults have no limit and nothing is skipped except
+hidden folders and the ones you list in **Ignored paths**.
 
-**iCloud Drive:** with *Optimize Mac Storage* on, macOS may move files you haven't opened in a
-while to iCloud, leaving placeholders. For other notes apps and any folder, placeholders are
-skipped and never downloaded. In an Obsidian vault, notes left as `.Note.md.icloud`
-placeholders aren't shown until they're downloaded again. To keep the whole folder on your
-Mac, right-click it in Finder and choose **Keep Downloaded** (macOS 15 and later), or turn off
-*Optimize Mac Storage* in System Settings → Apple Account → iCloud → iCloud Drive.
+**iCloud Drive:** with *Optimize Mac Storage* on, macOS moves files you haven't opened in a
+while to iCloud.
 
-Used the web version ([notes-backdrop-web](https://github.com/william-ricchiuti/notes-backdrop-web))? Choose **Import Web Version Settings…** in the
-menu to bring your old `config.json` and custom presets over. See
-[Migrating from the web version](docs/migrating-from-web.md).
+- **In an Obsidian vault the app reads every note, so macOS may download the ones it had moved
+  to iCloud.** On a large vault that can mean a lot of files the first time. Notes left as
+  `.Note.md.icloud` placeholders are not shown until they're downloaded again.
+- In any other folder those files are skipped and never downloaded.
+
+To keep the whole folder on your Mac, right-click it in Finder and choose **Keep Downloaded**
+(macOS 15 and later), or turn off *Optimize Mac Storage* in System Settings → Apple Account →
+iCloud → iCloud Drive.
+
+Used the [web version](https://github.com/william-ricchiuti/notes-backdrop-web)? Choose
+**Import Web Version Settings…** in the menu to bring your old `config.json` and custom presets
+over. See [Migrating from the web version](docs/migrating-from-web.md).
 
 ## The menu
 
@@ -110,15 +142,18 @@ and Settings opens, where you can turn the icon back on.
 
 | Theme | Look |
 |---|---|
-| **Default** | The classic glowing graph. Presets (Neon, Blueprint, Parchment, Synthwave and more) tune its colours, glow and labels. |
+| **Default** (Breathing Glow in Settings) | The classic glowing graph. Presets (Neon, Blueprint, Parchment, Synthwave and more) tune its colours, glow and labels. |
 | **Night Sky** | Notes as stars, your busiest notes as the brightest, tags as constellations. |
-| **Aurora Lite** | Soft aurora curtains rising over your biggest tag clusters. |
+| **Aurora Lite** | Soft curtains of light rising over your biggest groups of tags. |
 | **Ink & Paper** | A printed plate: ink on warm paper. With motion on, saving a note makes its ink bleed for a moment. |
-| **Pulse** | A calm, still graph on dark slate. With motion on, saving a note sends light out along its links, hop by hop, then everything is still again. |
+| **Pulse** | A calm, still graph on dark slate. With motion on, saving a note sends light out along its links, hop by hop, then it is still again. |
 
 | Night Sky | Aurora Lite | Ink & Paper | Pulse |
 |---|---|---|---|
 | ![Night Sky](docs/phase6/night-sky.png) | ![Aurora Lite](docs/phase6/aurora-lite.png) | ![Ink & Paper](docs/phase6/ink-paper.png) | ![Pulse](docs/phase6/pulse.png) |
+
+The big picture at the top and these four come from a real vault of about 2,800 notes. A
+smaller vault shows fewer dots and clearer lines.
 
 Pick a theme or preset in **Settings…**. You can save your own presets there too.
 
@@ -130,60 +165,91 @@ and applies changes when the file is saved. Invalid values are skipped (the rest
 still applies) and logged.
 
 Notable settings: accent and background colours, tag colours, which folders to ignore
-(`ignorePaths`), whether to show links to notes that don't exist yet
-(`showUnresolvedLinks`), label size and source, layout (force, rings, timeline, galaxy),
+(`ignorePaths`, for example `["Private"]`), whether to show links to notes that don't exist
+yet (`showUnresolvedLinks`), label size and source, layout (force, rings, timeline, galaxy),
 motion, how the folder is read (`sourceKind`: `auto`, `obsidian`, `notes`, `logseq`,
 `dendron` or `folder`) and node size (`nodeSize`: `links` or `fileSize`).
 
 ## Privacy
 
-Everything stays on your Mac. Notes Backdrop reads the notes in the folder you choose to find
-links and tags (in any-folder mode it only looks at file names, sizes and dates). It does not
-modify your notes. The optional [Obsidian plugin](obsidian-plugin/README.md) writes one small
-file of its own, `state.json`, in its plugin folder (`.obsidian/plugins/notes-backdrop/`).
-No analytics, no crash reports, no account.
+Your notes stay on your Mac. Notes Backdrop reads the folder you choose to find links and tags,
+and never changes anything in it. There are no analytics, no crash reports and no account.
 
-The one network request: the DMG and Homebrew versions check for updates once a day, with
-[Sparkle](https://sparkle-project.org). That is one small HTTPS request for a short
-`appcast.xml` file on GitHub, which sends nothing about you or your notes beyond what any web
-request carries (your IP address and the app's version in the user agent). Nothing else runs
-in between. An update is downloaded only when there is one, and installed only after its
-signature checks out. Turn the daily check off in the update window ("Automatically check
-for updates") or with
-`defaults write com.williamricchiuti.notesbackdrop SUEnableAutomaticChecks -bool NO`; the
-menu's Check for Updates… still works. The Mac App Store version has no updater and makes no
-network requests.
+**The one network request.** The download and Homebrew versions check for updates once a day
+with [Sparkle](https://sparkle-project.org): a small HTTPS request for an `appcast.xml` file on
+GitHub. It carries nothing about you or your notes beyond what any web request carries (your IP
+address, the app's name and version, and any cookie GitHub set on an earlier check). If you
+accept an update, the app downloads it from GitHub and installs it only after its signature
+checks out. The App Store version has no updater and makes no network connections.
 
-Its own files are:
+To turn the daily check off, run this in Terminal, then quit and reopen the app:
 
-- `~/Library/Application Support/Notes Backdrop/`: `config.json`, `custom-presets.json` and
-  the cached layout (`layout.json`).
-- `~/Pictures/Notes Backdrop/`: PNGs you export.
+```bash
+defaults write com.williamricchiuti.notesbackdrop SUEnableAutomaticChecks -bool NO
+```
 
-## Light on your Mac
+**Check for Updates…** in the menu still works after that. The checkbox in the update window is
+a different setting: it installs updates without asking, and doesn't stop the checks.
 
-It draws only when something changes. With the wallpaper covered by windows, or still, it
-draws nothing. Measured on 2026-11-07 (1.0 beta, M3 Pro, 3024×1964 Retina display): about a
-52–55 MB memory footprint at idle. A redraw (a note edited, a setting or theme changed)
-briefly uses more while the graphics driver works, then the app is back at its idle footprint
-within a few seconds.
+**Files it keeps,** in `~/Library/Application Support/Notes Backdrop/`:
+
+- `config.json`: your settings, including the folder you chose, the folders you ignore and
+  your tag colours.
+- `custom-presets.json`: presets you saved.
+- `layout.json`: where each dot goes. It holds the names of your notes, or the paths of your
+  files in any-folder mode.
+
+Pictures you export go to `~/Pictures/Notes Backdrop/`.
+
+**The optional [Obsidian plugin](obsidian-plugin/README.md)** writes a file of its own,
+`state.json`, in `.obsidian/plugins/notes-backdrop/` inside your vault. It holds the path of the
+note you have open, the notes it links to, and the last note you saved and when. The plugin
+sends it nowhere, but if your vault syncs through iCloud Drive, Dropbox or git, that file can go
+along with it.
+
+## Memory
+
+It draws only when something changes. Covered by windows, or with nothing new to show, it draws
+nothing.
+
+Memory grows with the number of notes. Measured in November 2026 on an M3 Pro with one
+3024×1964 display (single runs):
+
+| Folder | Highest while opening | 40 seconds after opening |
+|---|---|---|
+| A vault of 2,617 notes | 273 to 337 MB | 67 to 71 MB |
+| 35,000 notes (a generated test vault) | 294 to 612 MB | 170 to 283 MB |
+
+The higher figure in each pair is the first time a folder is opened, when the layout has to be
+worked out. After that the layout is saved. A very small test vault settled at 52 to 55 MB.
+Saving a note or changing a setting took that one up to about 220 MB for one to three seconds,
+because of how the graphics driver sets memory aside. Bigger displays, and more of them, add to
+all of these.
 
 ## Uninstall
 
-Quit it from the menu, untick Start at Login first if you turned it on, and move the app to the
-Bin. With Homebrew, `brew uninstall --cask notes-backdrop` does both (`--zap` also removes
-everything below).
+Untick **Start at Login** if you turned it on, quit the app from the menu and move it to the Bin.
+With Homebrew, `brew uninstall --cask notes-backdrop` does all of that, and adding `--zap` also
+removes the settings and caches listed first below.
 
-To remove its settings and caches too, delete:
+To remove the settings and caches yourself, delete these. Some may not be there.
 
-- `~/Library/Application Support/Notes Backdrop/` (settings, layout cache, custom presets)
-- `~/Library/Caches/com.williamricchiuti.notesbackdrop/` (including the updater's downloads)
-- `~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist` (update-check preferences)
-- `~/Library/HTTPStorages/com.williamricchiuti.notesbackdrop/`,
-  `~/Library/WebKit/com.williamricchiuti.notesbackdrop/` and
-  `~/Library/Saved Application State/com.williamricchiuti.notesbackdrop.savedState/`, if present
+- `~/Library/Application Support/Notes Backdrop/` (settings, presets, layout)
+- `~/Library/Caches/com.williamricchiuti.notesbackdrop/` (including downloaded updates)
+- `~/Library/Preferences/com.williamricchiuti.notesbackdrop.plist`
+- `~/Library/HTTPStorages/com.williamricchiuti.notesbackdrop/` and
+  `~/Library/HTTPStorages/com.williamricchiuti.notesbackdrop.binarycookies`
+- `~/Library/WebKit/com.williamricchiuti.notesbackdrop/`
+- `~/Library/Saved Application State/com.williamricchiuti.notesbackdrop.savedState/`
 
-Images you exported in `~/Pictures/Notes Backdrop/` are yours and stay.
+If you had it as Constellate or Vault Wallpaper, `~/Library/Application Support/Constellate/` or
+`~/Library/Application Support/Vault Wallpaper/` may still be there, with your old settings and
+note names, and `~/Library/Preferences/com.williamricchiuti.vaultwallpaper.plist`.
+
+The App Store version keeps everything in
+`~/Library/Containers/com.williamricchiuti.vaultwallpaper/`.
+
+Pictures you exported to `~/Pictures/Notes Backdrop/` are yours and stay.
 
 Licences of the open-source code inside the app are in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), also shipped in the app
@@ -200,7 +266,7 @@ packaging/make-dmg.sh                                               # dist/Notes
 cargo test --workspace
 ```
 
-`--front` shows the graph in a normal window instead of on the desktop. Signing,
+`--front` draws in front of the desktop, in a borderless window the size of the screen. Signing,
 notarization and the release steps are in [`packaging/README.md`](packaging/README.md) and
 [`docs/release-checklist.md`](docs/release-checklist.md).
 
@@ -208,12 +274,6 @@ Repository layout: `crates/core` (vault reader, layout engine, config), `crates/
 wgpu renderer and themes), `crates/app` (the macOS app: wallpaper windows, menu, settings
 window), `packaging/` (bundle, DMG, signing, Homebrew cask draft), `docs/plan.md` (architecture
 and roadmap).
-
-## The web version
-
-The original, browser-based version lives on at
-[notes-backdrop-web](https://github.com/william-ricchiuti/notes-backdrop-web) and
-still runs on Windows and Linux through wallpaper hosts like Lively.
 
 ## Licence
 
