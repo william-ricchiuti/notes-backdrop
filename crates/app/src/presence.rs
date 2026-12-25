@@ -143,9 +143,10 @@ impl crate::App {
     }
 
     /// The note's path for the log, unless the wallpaper leaves the note out: the plugin
-    /// doesn't know which folders are ignored, and logs get pasted into bug reports.
+    /// doesn't know which folders are ignored, and logs get pasted into bug reports. While
+    /// a folder is being hidden its notes may still be in the picture: no names then.
     fn log_name<'a>(&self, path: &'a str) -> &'a str {
-        let shown = self.shown.as_ref().is_some_and(|sh| node_for_path(&sh.graph, path).is_some());
+        let shown = self.hide_after.is_none() && self.shown.as_ref().is_some_and(|sh| node_for_path(&sh.graph, path).is_some());
         if shown { path } else { "(not on the wallpaper)" }
     }
 
