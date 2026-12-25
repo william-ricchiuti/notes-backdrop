@@ -20,7 +20,8 @@ Only William can do the steps marked **[W]**: they need his Apple Developer acco
 signing identity or his contact details.
 
 1. **[W] Push first.** `packaging/build-number.sh` refuses to build a commit that isn't on
-   `origin/main`, and these doc commits are local only. Push (or build from `origin/main`).
+   `origin/main`. The review notes link to `demo-vault.zip` on `main`, so the rebuilt zip has to
+   be there before you submit.
 2. **[W] Build and upload** 1.1: Xcode Archive > Validate > Distribute, or `build.sh` +
    Transporter (`README.md` sections 4 and 5). Wait for "has completed processing".
 3. **[W] App Store Connect > the app > macOS App > + > version `1.1`.**
@@ -103,28 +104,29 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 > • Logseq, Dendron, Foam, Zettlr and org-roam folders, and plain Markdown or org notes with
 >   links: wikilinks, Markdown links and org links.
 > • Any other folder: every file is a dot linked to its folder, coloured by file type and
->   optionally sized by file size. Files are only listed, never opened.
-> The app detects what kind of folder you chose; Settings shows what it found and lets you
-> change it with "Read as". Until you choose a folder, a built-in sample graph shows.
-> Big folders stay quick: the graph holds up to 35,000 files, and build folders, package
-> folders and caches are skipped. Files that macOS has moved to iCloud are skipped, never
-> downloaded.
+>   optionally sized by file size. Only names, sizes and dates are used.
+> The app detects what kind of folder you chose. To do that it may open some Markdown or org
+> files in it and look for links. Settings shows what it found and lets you change it with
+> "Read as". Until you choose a folder, a built-in sample graph shows.
+> Outside Obsidian vaults the graph holds up to 35,000 files; build folders, package folders,
+> caches and files that macOS has moved to iCloud are skipped. In an Obsidian vault, macOS may
+> download notes it had moved to iCloud so their links can be read.
 >
 > MADE TO BE LEFT ON
-> • Still by default. A wallpaper with nothing new to show draws nothing at all, so it uses
->   almost no battery while you work.
-> • Motion is opt-in and gentle: slow drifts and breathing glow, designed for low frame
->   rates.
-> • Motion pauses in Low Power Mode and on battery, and everything stops while the screen
->   is covered, asleep or locked.
-> • It remembers the graph's shape, so it's back in a fraction of a second after a restart.
+> • Still when you start. With nothing new to show, it draws nothing at all.
+> • Motion is up to you: a glow that breathes slowly, or a short effect when you save a note.
+>   Some presets turn it on.
+> • Motion stops in Low Power Mode, and on battery unless you choose Showcase. Everything
+>   stops while the screen is covered, asleep or locked.
+> • It remembers the graph's shape, so it doesn't have to work it out again after a restart.
 >
 > LOOKS
 > • Night Sky: your notes as a field of stars, with the busiest notes shining brightest.
-> • Aurora: soft curtains of light drifting over the graph.
-> • Ink & Paper: a pen drawing on warm paper; saving a note bleeds a little ink.
-> • Pulse: light travels along the links from the note you just saved.
-> • Default: the classic glowing graph, coloured by tag, folder or age.
+> • Aurora Lite: soft curtains of light rising over your biggest groups of tags.
+> • Ink & Paper: ink on warm paper. With motion on, saving a note bleeds a little ink.
+> • Pulse: a still graph on dark slate. With motion on, light travels along the links from
+>   the note you just saved.
+> • Breathing Glow: the classic glowing graph, coloured by tag, folder or age.
 > Colours, sizes, labels, clustering by tag and which folders to leave out are all in
 > Settings, with presets to start from.
 >
@@ -134,7 +136,7 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 > • It reads the folder you choose and does not modify your notes.
 >
 > FITS IN
-> • Lives in the menu bar, with no Dock icon.
+> • Lives in the menu bar, with no Dock icon unless you want one.
 > • Every display, every Space, behind your icons; clicks go straight through to the
 >   desktop.
 > • Export the current picture as a PNG.
@@ -144,11 +146,10 @@ Information and saves; if it's taken, App Store Connect says so on save, and the
 >
 > Notes Backdrop is free and has no in-app purchases.
 >
-> Obsidian is a trademark of Dynalist Inc. Logseq, Dendron, Foam, Zettlr and org-roam are
-> the names of their respective projects. Notes Backdrop is an independent app and is not
-> affiliated with or endorsed by any of them.
+> Obsidian is a trademark of Dynalist Inc. Notes Backdrop is an independent app, not
+> affiliated with or endorsed by the makers of any app named here.
 
-(About 2,600 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
+(2,790 characters.) The companion Obsidian plugin bullet is left out: the plugin isn't
 released yet (no download on GitHub Releases, not in Obsidian's community store; it has to be
 built from source). Once it ships, add back, after "Export the current picture as a PNG.":
 
@@ -196,7 +197,7 @@ These five are 2880×1800 JPEGs in `screenshots/`, rendered with `render_vault` 
 real vault (2,825 notes, read only), in this order:
 
 1. `1-night-sky.jpg`: Night Sky
-2. `2-aurora-lite.jpg`: Aurora
+2. `2-aurora-lite.jpg`: Aurora Lite
 3. `3-ink-paper.jpg`: Ink & Paper
 4. `4-pulse-burst.jpg`: Pulse, mid-way through the light that runs out from a saved note
 5. `5-default.jpg`: the default look
@@ -230,9 +231,9 @@ This matches `PrivacyInfo.xcprivacy` (no tracking, no collected data types).
 > **Notes Backdrop privacy policy**
 >
 > Notes Backdrop does not collect, store or share any personal data. It reads the notes
-> folder you choose, on your Mac, to draw your wallpaper, and keeps its settings and a cache of
-> the graph's layout on your Mac. Nothing is sent anywhere: the app has no account, no
-> analytics, no advertising and makes no network connections. Exported pictures are saved
+> folder you choose, on your Mac, to draw your wallpaper. Its settings and the saved layout,
+> which holds the names of your notes, stay on your Mac. Nothing is sent anywhere: the app has
+> no account, no analytics, no advertising and makes no network connections. Exported pictures are saved
 > where you can see them, in Pictures > Notes Backdrop.
 >
 > Questions: open an issue at https://github.com/william-ricchiuti/notes-backdrop/issues.
@@ -242,7 +243,7 @@ The full policy is [`PRIVACY.md`](../../PRIVACY.md); keep the two in step.
 ## App Review information
 
 - Sign-in required: **No**.
-- Contact: **TODO** William's name, phone and email.
+- Contact: type the name, phone and email into App Store Connect only. This file is public.
 - Attachment (optional): a short screen recording of the first run helps; **TODO** if wanted.
 - Notes (4000):
 
