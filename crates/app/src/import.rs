@@ -13,8 +13,15 @@ use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, Messag
 use serde_json::Value;
 use vw_core::config::{self, Config};
 
-/// The settings an import replaced, next to `config.json`.
-const BEFORE_IMPORT: &str = "config.before-import.json";
+/// The settings an import replaced, next to `config.json`. A second import (the first file
+/// was the wrong one) must not replace the copy of the settings from before the first.
+fn before_import(config_path: &Path) -> PathBuf {
+    let copy = |n: usize| match n {
+        1 => config_path.with_file_name("config.before-import.json"),
+        _ => config_path.with_file_name(format!("config.before-import-{n}.json")),
+    };
+    (1..).map(copy).find(|p| p.symlink_metadata().is_err()).unwrap_or_else(|| copy(1))
+}
 
 /// Asks for the old file, imports it and saves over `config_path`. Returns `true` if
 /// the config was written (the config watcher then restyles and rescans).
@@ -37,13 +44,15 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
             return false;
         }
     };
+    let copy = before_import(config_path);
     if config_path.exists() {
         let answer = MessageDialog::new()
             .set_level(MessageLevel::Warning)
             .set_title("Replace your settings?")
             .set_description(format!(
-                "Your current settings will be replaced by the ones in {}. A copy of them stays next to config.json as {BEFORE_IMPORT}.",
-                file.display()
+                "Your current settings will be replaced by the ones in {}. A copy of them stays next to config.json as {}.",
+                file.display(),
+                copy.file_name().unwrap_or_default().to_string_lossy()
             ))
             .set_buttons(MessageButtons::OkCancel)
             .show();
@@ -53,7 +62,7 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
     }
     let (cfg, folder_kept) = merge(imported.config, current);
     if config_path.exists()
-        && let Err(e) = fs::copy(config_path, config_path.with_file_name(BEFORE_IMPORT))
+        && let Err(e) = fs::copy(config_path, &copy)
     {
         message(MessageLevel::Error, "Could not keep a copy of your current settings", &e.to_string());
         return false;
@@ -111,13 +120,15 @@ pub fn run(config_path: &Path, current: &Config) -> bool {
 
 /// The imported config, with what the web version's file can't know from `current`: this
 /// app's own settings, and the folder when the file has none or one that isn't on this Mac.
+/// While the folder stays the same, what is hidden in it stays hidden.
 /// Also returns whether the file's folder was passed over like that.
 pub fn merge(mut imported: Config, current: &Config) -> (Config, bool) {
     let missing = imported.vault_path.as_deref().is_some_and(|p| !config::vault_dir(p).is_dir());
     let keep = current.vault_path.is_some() && (missing || imported.vault_path.is_none());
     if keep {
         imported.vault_path = current.vault_path.clone();
-        // Still the same folder: what is hidden in it stays hidden.
+    }
+    if keep || same_folder(&imported, current) {
         for p in &current.ignore_paths {
             if !imported.ignore_paths.contains(p) {
                 imported.ignore_paths.push(p.clone());
@@ -133,6 +144,11 @@ pub fn merge(mut imported: Config, current: &Config) -> (Config, bool) {
     imported.hide_menu_bar_icon |= current.hide_menu_bar_icon;
     imported.show_in_dock |= current.show_in_dock;
     (imported, keep && missing)
+}
+
+fn same_folder(a: &Config, b: &Config) -> bool {
+    let real = |c: &Config| c.vault_path.as_deref().map(config::vault_dir).and_then(|p| p.canonicalize().ok());
+    real(a).is_some_and(|p| Some(p) == real(b))
 }
 
 /// Adds the old `custom-presets.json` (if any) to ours; a preset whose name we already
@@ -159,12 +175,7 @@ fn import_presets_file(old: &Path, config_path: &Path) -> Option<usize> {
     let mut list = config::read_presets(&ours).ok()?;
     let added = merge_presets(&mut list, incoming);
     if added > 0 {
-        let mut text = serde_json::to_string_pretty(&Value::Array(list)).ok()?;
-        text.push('\n');
-        let tmp = ours.with_extension("json.tmp");
-        fs::write(&tmp, text)
-            .and_then(|()| fs::rename(&tmp, &ours))
-            .ok()?;
+        config::write_atomic(&ours, &Value::Array(list)).ok()?;
     }
     Some(added)
 }
@@ -178,10 +189,7 @@ fn presets_path(config_path: &Path) -> PathBuf {
 }
 
 fn read_array(path: &Path) -> Option<Vec<Value>> {
-    match serde_json::from_str(&fs::read_to_string(path).ok()?).ok()? {
-        Value::Array(a) => Some(a),
-        _ => None,
-    }
+    config::read_presets(path).ok().filter(|_| path.exists())
 }
 
 /// Appends each named preset from `incoming` that `list` doesn't have yet.
@@ -262,6 +270,26 @@ mod tests {
         let old = dir.path().to_str().map(str::to_owned);
         let imported = Config { vault_path: old.clone(), ..Config::default() };
         assert_eq!(merge(imported, &current).0.vault_path, old);
+    }
+
+    #[test]
+    fn importing_for_the_same_folder_keeps_what_is_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        let current =
+            Config { vault_path: Some(path.into()), ignore_paths: vec!["Private".into()], ..Config::default() };
+        let imported = Config { vault_path: Some(format!("{path}/")), ignore_paths: vec!["x".into()], ..Config::default() };
+        let (cfg, kept) = merge(imported, &current);
+        assert_eq!((cfg.ignore_paths, kept), (vec!["x".to_string(), "Private".into()], false));
+    }
+
+    #[test]
+    fn a_second_import_keeps_the_first_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.json");
+        assert_eq!(before_import(&config), dir.path().join("config.before-import.json"));
+        fs::write(before_import(&config), "first").unwrap();
+        assert_eq!(before_import(&config), dir.path().join("config.before-import-2.json"));
     }
 
     #[test]
