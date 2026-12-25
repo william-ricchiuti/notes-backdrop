@@ -273,6 +273,10 @@ pub fn build_scene(
     order.sort_by(|&a, &b| importance(a).total_cmp(&importance(b)));
     for i in order {
         let Some(&color) = look.node_color.get(i) else { continue };
+        if color[3] <= 0.0 {
+            // Out of focus (Focus note): neither the dot nor its glow.
+            continue;
+        }
         let full = look.node_radius.get(i).copied().unwrap_or(2.0);
         let mut radius = (full * scale).max(MIN_DOT).min(full);
         let mut alpha = color[3];
@@ -289,10 +293,12 @@ pub fn build_scene(
             // note, faint unless the note is important; overall strength comes from
             // the composite's glow intensity.
             let imp = importance(i);
+            // Dimmed notes (stale ones under Recency) glow less in proportion.
+            let dim = (color[3] / (0.55 + imp * 0.35)).min(1.0);
             data.glow.push(NodeInstance {
                 center: screen[i],
                 radius: (radius + (3.0 + radius.sqrt()) * scale.sqrt()) * tune.glow_scale,
-                color: [color[0], color[1], color[2], (0.08 + imp * 0.15) * haze * dof_alpha],
+                color: [color[0], color[1], color[2], (0.08 + imp * 0.15) * dim * haze * dof_alpha],
             });
         }
     }
@@ -455,6 +461,17 @@ mod tests {
         assert!(data.nodes.iter().all(|d| d.radius >= MIN_DOT * 0.7));
         // The glow shrinks and fades with them.
         assert!(data.glow[0].radius < 6.0 && data.glow[0].color[3] < 0.05);
+    }
+
+    #[test]
+    fn hidden_and_dimmed_notes_do_not_glow_like_the_rest() {
+        let style = SceneStyle { depth_of_field: false, ..SceneStyle::default() };
+        let (graph, mut look, positions) = grid(3);
+        look.node_color[0][3] = 0.0;
+        look.node_color[1][3] = 0.55 * 0.22;
+        let data = build_scene(&graph, &look, &positions, &Framing::IDENTITY, &style, [200.0, 200.0]);
+        assert_eq!((data.nodes.len(), data.glow.len()), (2, 2));
+        assert!((data.glow[0].color[3] / data.glow[1].color[3] - 0.22).abs() < 1e-4);
     }
 
     #[test]
