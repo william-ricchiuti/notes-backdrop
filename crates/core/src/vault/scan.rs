@@ -16,7 +16,7 @@ use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use super::formats::NoteExtra;
 use super::formats::markdown::blank_code;
-use super::guard::{Guard, is_dataless, real_home};
+use super::guard::{Guard, real_home};
 use super::kind::{SourceKind, note_stem};
 use super::parse::{extract_tags, extract_wikilinks};
 
@@ -245,7 +245,7 @@ pub fn collect_files(root: &Path, dir: &Path, patterns: &[String], kind: SourceK
             }
             // lstat: symlinks are never followed, and nothing is downloaded.
             let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-            if is_dataless(&meta) {
+            if (guard.dataless)(&meta) {
                 continue;
             }
             if meta.is_dir() {

@@ -439,6 +439,38 @@ fn files_left_out_by_the_cap_come_in_when_there_is_room() {
 }
 
 #[test]
+fn a_note_sent_to_icloud_is_kept_and_not_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    // Read-only stands in for "only in iCloud".
+    let mut guard = Guard::default();
+    guard.dataless = |m| m.permissions().mode() & 0o200 == 0;
+    let evict = |p: &Path| fs::set_permissions(p, fs::Permissions::from_mode(0o444)).unwrap();
+    write(d.path(), "sub/a.md", 5);
+    write(d.path(), "sub/b.md", 5);
+    let (a, b, sub) = (d.path().join("sub/a.md"), d.path().join("sub/b.md"), d.path().join("sub"));
+    let mut v = Vault::scan_with(d.path(), opts(SourceKind::Notes), guard);
+    // Different on disk by now, so a read would show.
+    write(d.path(), "sub/a.md", 50);
+    evict(&a);
+    assert!(!v.refresh_paths(std::slice::from_ref(&a)));
+    assert!(!v.refresh_paths(std::slice::from_ref(&sub)), "nor by an event on its folder");
+    assert!(!v.rescan(), "nor by a rescan");
+    assert_eq!(v.entries[&a].size, 5);
+    // One that was never read stays out.
+    write(d.path(), "sub/c.md", 5);
+    let c = d.path().join("sub/c.md");
+    evict(&c);
+    assert!(!v.refresh_paths(&[c]));
+    // Deleted for real, or back on this Mac: as usual.
+    fs::remove_file(&b).unwrap();
+    assert!(v.refresh_paths(&[b]));
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(v.refresh_paths(std::slice::from_ref(&a)));
+    assert_eq!((v.len(), v.entries[&a].size), (1, 50));
+}
+
+#[test]
 fn an_old_spelling_is_one_its_folder_does_not_list() {
     let root = Path::new("/v");
     let list = |dir: &Path| {

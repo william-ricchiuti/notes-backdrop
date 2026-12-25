@@ -9,7 +9,7 @@ use rustc_hash::FxHashSet as HashSet;
 
 use super::formats::page_names;
 use super::graph::Graph;
-use super::guard::{Guard, is_dataless};
+use super::guard::Guard;
 use super::kind::{SourceKind, note_stem};
 use super::scan::{IgnoreList, fold, relative};
 
@@ -42,7 +42,7 @@ impl HiddenNames {
             }
             let Ok(meta) = fs::symlink_metadata(&path) else { continue };
             if meta.is_dir() {
-                let skip = is_dataless(&meta)
+                let skip = (guard.dataless)(&meta)
                     || (kind.guarded() && path.parent().is_some_and(|parent| guard.skip_dir(parent, name, &path)));
                 if !skip && let Ok(read) = fs::read_dir(&path) {
                     stack.extend(read.flatten().map(|e| e.path()));

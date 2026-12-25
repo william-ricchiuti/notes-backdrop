@@ -16,6 +16,7 @@ mod watch;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -183,6 +184,12 @@ impl Vault {
             || (self.opts.kind.guarded() && scan::guard_skips(&self.root, dir, &self.guard))
     }
 
+    /// Whether the file or folder's contents are only in iCloud, for the kinds that
+    /// never download anything. (An Obsidian vault is read whole.)
+    fn evicted(&self, meta: &Metadata) -> bool {
+        self.opts.kind.guarded() && (self.guard.dataless)(meta)
+    }
+
     /// Brings the entries for these paths up to date with the disk, whatever happened
     /// to them (created, edited, deleted, renamed, or a folder moved). Returns true when
     /// anything that affects the graph changed.
@@ -205,6 +212,8 @@ impl Vault {
                 continue;
             }
             match std::fs::symlink_metadata(path) {
+                // Sent to iCloud: keep what we know. Reading it would bring it back.
+                Ok(meta) if self.evicted(&meta) => {}
                 Ok(meta) if meta.is_dir() => {
                     folder_event = true;
                     stale.insert(path);
@@ -267,6 +276,7 @@ impl Vault {
             changed |= differs;
             self.entries.insert(entry.path.clone(), entry);
         }
+        self.keep_evicted(&mut dropped);
         changed |= !dropped.is_empty();
 
         if full && !self.capped {
@@ -298,6 +308,7 @@ impl Vault {
         self.entries = std::mem::take(&mut fresh.entries);
         self.hidden = std::mem::take(&mut fresh.hidden);
         self.capped = fresh.capped;
+        self.keep_evicted(&mut old);
         self.capped_at = self.entries.len();
         changed || !old.is_empty()
     }
@@ -315,6 +326,22 @@ impl Vault {
             .cloned()
             .collect();
         self.hidden.add(&self.root, ignored, self.opts.kind, &self.guard)
+    }
+
+    /// Takes back those of `dropped` that are still there but only in iCloud: a walk
+    /// passes them by, but a note the user has isn't gone because its download is.
+    fn keep_evicted(&mut self, dropped: &mut HashMap<PathBuf, Entry>) {
+        if !self.opts.kind.guarded() {
+            return;
+        }
+        for (path, entry) in std::mem::take(dropped) {
+            let kept = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && self.evicted(&m));
+            if kept && self.wanted(&path) && self.room() {
+                self.entries.insert(path, entry);
+            } else {
+                dropped.insert(path, entry);
+            }
+        }
     }
 
     /// Takes out the entries whose folder no longer exists.

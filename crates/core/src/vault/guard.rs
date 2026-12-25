@@ -66,12 +66,14 @@ pub struct Guard {
     library: Option<PathBuf>,
     pub max_files: usize,
     pub max_visited: usize,
+    /// [`is_dataless`], or a stand-in for it in tests.
+    pub(crate) dataless: fn(&Metadata) -> bool,
 }
 
 impl Default for Guard {
     fn default() -> Self {
         let library = real_home().map(|h| h.join("Library"));
-        Guard { library, max_files: MAX_FILES, max_visited: MAX_VISITED }
+        Guard { library, max_files: MAX_FILES, max_visited: MAX_VISITED, dataless: is_dataless }
     }
 }
 
