@@ -55,13 +55,13 @@ If you started it at login with a LaunchAgent or a login item, remove that too.
 
 ## Themes: what maps to what
 
-The web version had 16 themes drawn with Canvas2D. The native app has its own themes,
-designed to stay still and cost almost nothing (see `docs/plan.md`). Your `theme` value is
-kept, so nothing is lost if a web theme is ported later.
+Besides its default look, the web version has 16 themes. The Mac app has four looks of its own
+instead, and draws nothing while nothing changes. Your `theme` value is kept, so nothing is lost if
+a web theme is added later.
 
 | Web theme (`theme`) | In Notes Backdrop 1.0 beta |
 |---|---|
-| `default` and its presets | **Default** (Breathing Glow in Settings), the same renderer and presets |
+| `default` and its presets | **Default** (Breathing Glow in Settings), with the same presets |
 | `celestial` | Drawn with **Default** for now. **Night Sky** is the native star chart: switch to it in Settings. |
 | `aurora` | Drawn with **Default** for now. **Aurora Lite** is the native version. |
 | `wash`, `sketch` | Drawn with **Default** for now. **Ink & Paper** is the closest native look. |

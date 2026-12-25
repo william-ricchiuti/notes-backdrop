@@ -22,7 +22,7 @@ The plugin opens no port and uses no network. It writes one small file inside yo
 
 and the app watches it. If your vault is synced or in git, read
 [Synced vaults and git](#synced-vaults-and-git). Without the plugin, with sharing switched
-off, or when Obsidian is closed, the wallpaper behaves exactly as before.
+off, or when Obsidian is closed, the wallpaper works as it does without the plugin.
 
 ## Build
 

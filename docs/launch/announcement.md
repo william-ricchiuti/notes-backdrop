@@ -11,17 +11,17 @@ already cover the rename).
 
 ## Short (social, under 280 characters)
 
-> Notes Backdrop: your notes link graph as a live Mac wallpaper. Every note a point, every link
-> a line, updating as you write. Obsidian, Logseq, Dendron, plain Markdown, or any folder.
-> Free and open source, macOS 13+.
+> Notes Backdrop turns your notes into your Mac's wallpaper. Every note is a dot, linked notes are
+> joined by lines, and it changes when you save. Obsidian, Logseq, Dendron, Markdown or any folder.
+> Free, open source, macOS 13+.
 > https://github.com/william-ricchiuti/notes-backdrop
 
 ## Medium (forum or Reddit post: r/ObsidianMD, the Obsidian forum's Share & Showcase, r/macapps)
 
 **Title:** Notes Backdrop: your notes link graph as a live Mac wallpaper (free, open source)
 
-> I made a small Mac app that draws your notes' link graph behind your desktop icons. Every
-> note is a point, every link a line, and the picture updates as you write.
+> I made a small Mac app that draws your notes behind your desktop icons. Every note is a dot,
+> linked notes are joined by lines, and the picture changes when you save a note.
 >
 > - Reads Obsidian vaults directly (wikilinks, tags), so Obsidian doesn't need to be
 >   open. Also Logseq, Dendron, Foam, Zettlr, org-roam and plain Markdown, or any folder
@@ -30,7 +30,8 @@ already cover the rename).
 > - Light: it draws only when something changes, and nothing while it's covered. About
 >   70 MB of memory at rest with my 2,600 notes, on an M3 Pro.
 > - Native Rust + wgpu menu-bar app. No browser, no Node, no local server, no wallpaper host.
-> - Optional Obsidian plugin that highlights the note you have open.
+> - Optional Obsidian plugin that highlights the note you have open (for now you build it from
+>   the source).
 >
 > macOS 13 or later, Apple Silicon or Intel. Signed and notarized; it updates itself.
 >
@@ -55,8 +56,8 @@ My notes have a shape. Obsidian shows it in its graph view, but that's a panel y
 purpose and close again. I wanted it somewhere I'd see it all day without asking: behind my
 desktop icons.
 
-Notes Backdrop does that. Point it at a notes folder and every note becomes a point, every
-link a line. Write a new note or link two ideas and the wallpaper changes with you. It reads
+Notes Backdrop does that. Point it at a notes folder and every note becomes a dot, with lines
+between the ones that link to each other. Save a new note and it appears on the wallpaper. It reads
 Obsidian vaults directly, so Obsidian doesn't have to be running, and it also reads Logseq,
 Dendron, Foam, Zettlr, org-roam and plain Markdown. Point it at any other folder and you get a
 map of the folder itself.
@@ -70,7 +71,7 @@ windows, it draws nothing. With my 2,600 notes it sits around 70 MB of memory.
 It ships with five looks: Default (with presets like Neon, Blueprint and Synthwave), Night
 Sky (notes as stars, tags as constellations), Aurora Lite, Ink & Paper and Pulse. Motion is off until
 you turn it on; then saving a note makes the ink bleed, or sends light out along its links. An optional
-Obsidian plugin highlights the note you have open.
+Obsidian plugin, which you build from the source for now, highlights the note you have open.
 
 Notes Backdrop is free and open source (MIT), for macOS 13 or later on Apple Silicon or
 Intel. It's signed, notarized and updates itself.
