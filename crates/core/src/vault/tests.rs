@@ -155,3 +155,60 @@ fn size_weight_curve() {
     assert!((size_weight(1024 * 1024) - 25.0).abs() < 0.1);
     assert!((size_weight(1 << 30) - 100.0).abs() < 0.1);
 }
+
+fn note(root: &Path, rel: &str, text: &str) {
+    write(root, rel, 0);
+    fs::write(root.join(rel), text).unwrap();
+}
+
+fn hiding(kind: SourceKind, pattern: &str) -> VaultOptions {
+    VaultOptions { ignore_paths: vec![pattern.to_string()], ..opts(kind) }
+}
+
+#[test]
+fn links_to_hidden_notes_leave_no_name_behind() {
+    let text = "[[Divorce lawyer]] [[private/therapy 2026]] [[Private/Not written yet]] [[/Private/Sub/Deep]] [[Budget.xlsx]] [[Open question]]";
+    for kind in [SourceKind::Obsidian, SourceKind::Notes] {
+        let d = tempfile::tempdir().unwrap();
+        note(d.path(), "Daily.md", text);
+        note(d.path(), "Private/Divorce lawyer.md", "x");
+        note(d.path(), "Private/Therapy 2026.md", "x");
+        note(d.path(), "Private/Sub/Deep.md", "x");
+        note(d.path(), "Private/Budget.xlsx", "x");
+        let g = Vault::scan(d.path(), hiding(kind, "Private/")).graph();
+        assert_eq!(ids(&g), ["Daily", "Open question"], "{kind:?}");
+        assert_eq!(g.links.len(), 1);
+        // Without the pattern they are ordinary notes.
+        assert_eq!(Vault::scan(d.path(), opts(kind)).graph().nodes.len(), 7);
+    }
+    let d = tempfile::tempdir().unwrap();
+    note(d.path(), "pages/Work.md", "- [[Family/Secret]] [[Jan 31st, 2024]] [[Later]]");
+    note(d.path(), "pages/Family___Secret.md", "x");
+    note(d.path(), "journals/2024_01_31.md", "x");
+    let o = VaultOptions { ignore_paths: vec!["journals".into(), "Family___Secret".into()], ..opts(SourceKind::Logseq) };
+    assert_eq!(ids(&Vault::scan(d.path(), o).graph()), ["Later", "Work"]);
+    let d = tempfile::tempdir().unwrap();
+    note(d.path(), "dendron.yml", "");
+    note(d.path(), "work.md", "[[secret.plan]] [[later]]");
+    note(d.path(), "secret.plan.md", "x");
+    let g = Vault::scan(d.path(), hiding(SourceKind::Dendron, "secret.plan.md")).graph();
+    assert_eq!(ids(&g), ["later", "work"]);
+}
+
+#[test]
+fn a_hidden_note_made_after_the_link_is_noticed() {
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    note(r, "Daily.md", "[[Divorce lawyer]] [[Other]]");
+    let mut v = Vault::scan(r, hiding(SourceKind::Obsidian, "Private"));
+    assert_eq!(ids(&v.graph()), ["Daily", "Divorce lawyer", "Other"]);
+    note(r, "Private/Divorce lawyer.md", "x");
+    assert!(v.refresh_paths(&[r.join("Private/Divorce lawyer.md")]));
+    assert_eq!(ids(&v.graph()), ["Daily", "Other"]);
+    // Editing it again changes nothing on screen.
+    assert!(!v.refresh_paths(&[r.join("Private/Divorce lawyer.md")]));
+    // The same inside a folder that is moved in.
+    note(r, "New/Private/Other.md", "x");
+    assert!(v.refresh_paths(&[r.join("New")]));
+    assert_eq!(ids(&v.graph()), ["Daily"]);
+}

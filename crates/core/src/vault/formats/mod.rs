@@ -198,6 +198,13 @@ pub fn count_links(content: &str) -> usize {
     org::count_links(&text) + markdown::extract_path_links(&text, "").len()
 }
 
+/// The names a Logseq page answers to that its file name gives away.
+pub(crate) fn page_names(stem: &str) -> Vec<String> {
+    let mut names = vec![logseq::page_name(stem)];
+    names.extend(logseq::journal_date(stem).into_iter().flat_map(logseq::journal_names));
+    names
+}
+
 /// Lowercased lookups from names to note indices.
 #[derive(Default)]
 struct Index {

@@ -6,6 +6,7 @@ mod folder;
 mod formats;
 mod graph;
 mod guard;
+mod hidden;
 mod kind;
 mod parse;
 mod sample;
@@ -26,6 +27,7 @@ pub use kind::SourceKind;
 pub use parse::{extract_tags, extract_wikilinks, note_excerpt};
 pub use sample::sample_graph;
 pub use scan::{Entry, has_hidden_segment, is_ignored, is_markdown, parse_entry};
+use scan::relative;
 pub use watch::{VaultWatcher, watch};
 
 #[derive(Debug, Clone)]
@@ -60,6 +62,8 @@ pub struct Vault {
     reason: String,
     guard: Guard,
     entries: HashMap<PathBuf, Entry>,
+    /// Names of the notes `ignorePaths` leaves out.
+    hidden: hidden::HiddenNames,
     /// The last walk stopped at the file cap.
     capped: bool,
 }
@@ -85,7 +89,9 @@ impl Vault {
             eprintln!("note: more than {} files in {}; showing the first ones", guard.max_files, root.display());
         }
         let entries = parse_all(opts.kind, &root, &walk.files).into_iter().map(|e| (e.path.clone(), e)).collect();
-        Vault { root, opts, reason, guard, entries, capped: walk.capped }
+        let mut hidden = hidden::HiddenNames::default();
+        hidden.add(&root, walk.ignored, opts.kind, &guard);
+        Vault { root, opts, reason, guard, entries, hidden, capped: walk.capped }
     }
 
     /// The kind the folder is read as (never `Auto`).
@@ -129,6 +135,7 @@ impl Vault {
         if self.opts.size_by_file && self.opts.kind != SourceKind::Folder {
             apply_size_weights(&mut graph, self.entries.values());
         }
+        self.hidden.remove_from(&mut graph, &self.root, &self.opts.ignore_paths);
         graph.capped = self.capped;
         graph
     }
@@ -154,7 +161,7 @@ impl Vault {
     /// to them (created, edited, deleted, renamed, or a folder moved). Returns true when
     /// anything that affects the graph changed.
     pub fn refresh_paths(&mut self, paths: &[PathBuf]) -> bool {
-        let mut changed = false;
+        let mut changed = self.note_hidden(paths);
         let mut reparse: Vec<PathBuf> = Vec::new();
         // macOS reports a moved folder by its new name only, so a folder event or a
         // vanished path means some notes we hold may be gone without their own event.
@@ -185,6 +192,7 @@ impl Vault {
                             self.capped = true;
                             changed = true;
                         }
+                        changed |= self.hidden.add(&self.root, walk.ignored, self.opts.kind, &self.guard);
                         reparse.extend(walk.files);
                     }
                 }
@@ -228,10 +236,27 @@ impl Vault {
     pub fn rescan(&mut self) -> bool {
         // Same kind as before: detection runs once per open, not on every rescan.
         let fresh = Vault::scan_with(self.root.clone(), self.opts.clone(), self.guard.clone());
-        let changed = fresh.entries != self.entries || fresh.capped != self.capped;
+        let changed =
+            fresh.entries != self.entries || fresh.capped != self.capped || fresh.hidden != self.hidden;
         self.entries = fresh.entries;
+        self.hidden = fresh.hidden;
         self.capped = fresh.capped;
         changed
+    }
+
+    /// Learns the names of ignored notes among `paths`: a note made in a hidden folder may
+    /// be what an unresolved link on screen points at. Returns true when a name is new.
+    fn note_hidden(&mut self, paths: &[PathBuf]) -> bool {
+        let patterns = &self.opts.ignore_paths;
+        if patterns.is_empty() {
+            return false;
+        }
+        let ignored = paths
+            .iter()
+            .filter(|p| relative(&self.root, p).is_some() && !has_hidden_segment(&self.root, p) && is_ignored(&self.root, p, patterns))
+            .cloned()
+            .collect();
+        self.hidden.add(&self.root, ignored, self.opts.kind, &self.guard)
     }
 
     /// Drops entries whose file no longer exists.

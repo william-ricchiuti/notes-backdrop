@@ -100,8 +100,8 @@ pub fn is_markdown(path: &Path) -> bool {
 }
 
 /// All markdown files under `dir` (which is the root or a folder inside it).
-pub fn collect_markdown_files(root: &Path, dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
-    let mut files = Vec::new();
+fn collect_markdown_files(root: &Path, dir: &Path, patterns: &[String]) -> Walk {
+    let mut walk = Walk::default();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(read) = fs::read_dir(&dir) else { continue };
@@ -113,17 +113,18 @@ pub fn collect_markdown_files(root: &Path, dir: &Path, patterns: &[String]) -> V
             }
             let path = entry.path();
             if is_ignored(root, &path, patterns) {
+                walk.ignored.push(path);
                 continue;
             }
             let Ok(kind) = entry.file_type() else { continue };
             if kind.is_dir() {
                 stack.push(path);
             } else if kind.is_file() && name.ends_with(".md") {
-                files.push(path);
+                walk.files.push(path);
             }
         }
     }
-    files
+    walk
 }
 
 /// Reads and parses one note. `None` when it vanished or can't be read.
@@ -170,6 +171,8 @@ pub struct Walk {
     pub files: Vec<PathBuf>,
     /// The walk stopped at the guard's cap; there are more files than `files`.
     pub capped: bool,
+    /// Files and folders left out because of `ignorePaths`. Folders are not entered.
+    pub ignored: Vec<PathBuf>,
 }
 
 /// The files of `kind` under `dir` (the root or a folder inside it). Obsidian walks
@@ -179,7 +182,7 @@ pub struct Walk {
 /// `already` is how many files the vault holds outside `dir`, counted against the cap.
 pub fn collect_files(root: &Path, dir: &Path, patterns: &[String], kind: SourceKind, guard: &Guard, already: usize) -> Walk {
     if !kind.guarded() {
-        return Walk { files: collect_markdown_files(root, dir, patterns), capped: false };
+        return collect_markdown_files(root, dir, patterns);
     }
     let mut walk = Walk::default();
     let mut visited = 0usize;
@@ -197,7 +200,11 @@ pub fn collect_files(root: &Path, dir: &Path, patterns: &[String], kind: SourceK
                 walk.capped = true;
                 return walk;
             }
-            if name.starts_with('.') || is_ignored(root, &path, patterns) {
+            if name.starts_with('.') {
+                continue;
+            }
+            if is_ignored(root, &path, patterns) {
+                walk.ignored.push(path);
                 continue;
             }
             // lstat: symlinks are never followed, and nothing is downloaded.
