@@ -1053,6 +1053,8 @@ window.vwConfigChanged = async () => {
   try { cfg = await getJson('/api/config'); applyForm(); } catch (e) { /* ignore */ }
   loadProblems();
 };
+// Back from a text editor: a mistake that changes no setting is not a config change.
+window.addEventListener('focus', loadProblems);
 window.vwTagsChanged = () => { loadTags(); };
 window.vwFolderChanged = () => { loadFolder(); };
 

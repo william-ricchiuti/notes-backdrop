@@ -256,9 +256,9 @@ impl SettingsWindow {
 }
 
 /// Adds a standard Edit menu (Undo, Redo, Cut, Copy, Paste, Select All) and a Window menu
-/// (Close) to the app's main menu, unless it already has one. macOS routes those shortcuts through the menu bar, so
-/// without it the web view's text fields can't copy or paste. Creates a main menu if the
-/// app has none.
+/// (Close) to the app's main menu, unless it already has them. macOS routes those shortcuts
+/// through the menu bar, so without them the web view's text fields can't copy or paste and
+/// Cmd+W does nothing. Creates a main menu if the app has none.
 pub fn install_edit_menu(mtm: MainThreadMarker) {
     let app = NSApplication::sharedApplication(mtm);
     let main = app.mainMenu().unwrap_or_else(|| {
