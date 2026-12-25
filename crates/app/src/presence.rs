@@ -71,6 +71,8 @@ impl Presence {
     }
 
     pub fn update(&mut self, state: Option<PresenceState>, now_ms: f64) -> Change {
+        // Gone stale but not expired yet: its highlight is still on the picture.
+        let gone_stale = self.highlighting() && self.effective(now_ms).is_none();
         let before = self.effective(now_ms).map(|(a, l)| (a.to_string(), l.to_vec()));
         let save = state.as_ref().filter(|s| s.is_fresh(now_ms)).and_then(|s| s.save()).map(|(p, t)| (p.to_string(), t));
         // A state that is already stale is the same as none (and needs no expiry).
@@ -84,7 +86,7 @@ impl Presence {
             }
             _ => None,
         };
-        Change { highlight: before != after, saved }
+        Change { highlight: gone_stale || before != after, saved }
     }
 
     /// Drops a state that went stale; true when that removed a highlight.
@@ -357,6 +359,10 @@ mod tests {
         assert!(p.expire(later));
         assert!(!p.expire(later));
         assert!(p.wake_at(later).is_none());
+        // Stale, and the plugin reports before that was noticed: the highlight still goes.
+        p.update(state(r#"{"version":1,"active":"B.md","updated":1762400000000}"#), T);
+        let ch = p.update(state(r#"{"version":1,"active":null,"updated":1762400400000}"#), T + 400_000.0);
+        assert_eq!(ch, Change { highlight: true, saved: None });
     }
 
     #[test]
