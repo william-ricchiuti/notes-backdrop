@@ -137,6 +137,12 @@ impl Theme {
     }
 }
 
+/// Dot size factor for vaults of fewer than 120 notes: the native themes' dots are
+/// sized for thousands, and a new vault's ten notes would be specks on an empty screen.
+fn small_vault_boost(notes: usize) -> f32 {
+    (120.0 / notes.max(1) as f32).sqrt().clamp(1.0, 2.4)
+}
+
 /// Frame-rate cap for edit bursts: none in Still, low otherwise. Bursts are short and
 /// rare, so they can afford a few more frames than ambient motion, but are designed
 /// to read well at these rates.
@@ -149,4 +155,35 @@ pub fn burst_fps(cfg: &Config) -> Option<f32> {
     };
     let fps = fps.min(cfg.max_fps as f32);
     (fps > 0.0).then_some(fps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The biggest note dot each native theme draws for a vault of `n` linkless notes.
+    fn dot(theme: Theme, n: usize) -> f32 {
+        let graph = LayoutGraph {
+            id: (0..n).map(|i| i.to_string()).collect(),
+            tag: vec![None; n],
+            ghost: vec![false; n],
+            mtime: vec![0.0; n],
+            links: vec![],
+            degree: vec![0; n],
+            radius: vec![4.0; n],
+        };
+        let look = Look { node_color: vec![[1.0; 4]; n], node_importance: vec![0.0; n], ..Look::default() };
+        let positions: Vec<[f32; 2]> = (0..n).map(|i| [i as f32, 0.0]).collect();
+        let style = theme.style(&Config::default(), false);
+        let data = theme.build(&graph, &look, &positions, &Framing::IDENTITY, &style, [800.0, 600.0]);
+        data.nodes.iter().chain(&data.inks).map(|d| d.radius).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn tiny_vaults_get_bigger_dots() {
+        for theme in [Theme::NightSky, Theme::AuroraLite, Theme::InkPaper, Theme::Pulse] {
+            assert!((dot(theme, 5) / dot(theme, 2000) - 2.4).abs() < 0.01, "{theme:?}");
+            assert_eq!(dot(theme, 120), dot(theme, 2000), "{theme:?}: ordinary vaults are unchanged");
+        }
+    }
 }

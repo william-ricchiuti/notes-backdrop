@@ -137,7 +137,7 @@ pub(super) fn build(
             data.nodes.push(NodeInstance { center: screen[i], radius: 0.8, color: [r, g, b, 0.35] });
             continue;
         }
-        let (dot, alpha) = dot(p);
+        let (dot, alpha) = dot(p, n);
         data.inks.push(NodeInstance { center: screen[i], radius: dot / INK_CORE, color: [r, g, b, alpha] });
     }
 
@@ -153,9 +153,10 @@ pub(super) fn build(
     data
 }
 
-/// A note's solid dot radius (points) and ink alpha, from its importance.
-fn dot(importance: f32) -> (f32, f32) {
-    (0.85 + importance.sqrt() * 5.6, 0.74 + importance.sqrt() * 0.24)
+/// A note's solid dot radius (points) and ink alpha, from its importance and the size
+/// of the vault.
+fn dot(importance: f32, notes: usize) -> (f32, f32) {
+    ((0.85 + importance.sqrt() * 5.6) * super::small_vault_boost(notes), 0.74 + importance.sqrt() * 0.24)
 }
 
 /// The ink bleed for each edited note: fresh ink on its dot and a wet front that
@@ -175,7 +176,7 @@ pub(super) fn burst_actors(
     }
     // The same ink assignment as the scene, so a bleed matches its dot.
     let inks = Inks::new((0..n).filter(|&i| !graph.ghost[i]).filter_map(|i| graph.tag[i].as_deref()));
-    let (core, alpha) = dot(look.node_importance.get(node).copied().unwrap_or(0.0));
+    let (core, alpha) = dot(look.node_importance.get(node).copied().unwrap_or(0.0), n);
     let [r, g, b] = inks.get(graph.tag[node].as_deref());
     let sprite = BurstInstance { center: [0.0; 2], core, reach: (core / INK_CORE * 1.9).max(core + 14.0), color: [r, g, b, alpha], progress: 0.0 };
     // One frame per frame-rate step, the last one fully transparent.

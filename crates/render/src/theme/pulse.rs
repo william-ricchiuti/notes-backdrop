@@ -71,9 +71,9 @@ fn tint(graph: &LayoutGraph, _look: &Look, i: usize) -> [f32; 3] {
     }
 }
 
-/// A note's dot radius in points, from its importance.
-fn core(importance: f32, ghost: bool) -> f32 {
-    if ghost { 0.8 } else { 1.1 + importance.sqrt() * 3.4 }
+/// A note's dot radius in points, from its importance and the size of the vault.
+fn core(importance: f32, ghost: bool, notes: usize) -> f32 {
+    if ghost { 0.8 } else { (1.1 + importance.sqrt() * 3.4) * super::small_vault_boost(notes) }
 }
 
 pub(super) fn build(
@@ -108,7 +108,7 @@ pub(super) fn build(
     for i in order {
         let p = imp(i);
         let [r, g, b] = tint(graph, look, i);
-        let radius = core(p, graph.ghost[i]);
+        let radius = core(p, graph.ghost[i], n);
         if graph.ghost[i] {
             data.nodes.push(NodeInstance { center: screen[i], radius, color: [r, g, b, 0.3] });
             continue;
@@ -193,7 +193,7 @@ pub(super) fn burst_actors(
     let light = mix(tint(graph, look, node), LIGHT, 0.6);
     let colour = |a: f32| [light[0], light[1], light[2], a];
     let origin = at(node);
-    let c0 = core(imp(node), graph.ghost[node]);
+    let c0 = core(imp(node), graph.ghost[node], n);
     let mut actors = Vec::new();
 
     // The ring opening on the saved note, and a glow that lingers on it.
@@ -234,7 +234,7 @@ pub(super) fn burst_actors(
                 keys: travel(a, b, window, peak),
                 ..BurstActor::fixed(BurstKind::PulseComet, comet, 1, [0.0, 1.0], a)
             });
-            let c = core(imp(to), graph.ghost[to]);
+            let c = core(imp(to), graph.ghost[to], n);
             let spark = BurstInstance { center: [0.0; 2], core: c * 0.8 + 1.0, reach: c * 2.5 + 8.0, color: colour(1.0), progress: 0.0 };
             let fade = if hop == 0 { 0.32 } else { 0.18 };
             actors.push(BurstActor { keys: glint(b, window[1], fade, peak * 0.9), ..BurstActor::fixed(BurstKind::PulseGlint, spark, 1, [0.0, 1.0], b) });
