@@ -41,6 +41,11 @@ pub fn detect(root: &Path) -> Detection {
     sample(root)
 }
 
+/// The Obsidian vault that `root` is, or is a folder of.
+pub(crate) fn obsidian_vault(root: &Path) -> Option<PathBuf> {
+    if root.join(".obsidian").is_dir() { Some(root.to_path_buf()) } else { obsidian_parent(root, real_home().as_deref()) }
+}
+
 /// The nearest parent (up to the home folder, never above it) that is an Obsidian vault.
 fn obsidian_parent(root: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let mut dir = root.parent();

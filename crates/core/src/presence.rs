@@ -21,7 +21,7 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Deserialize;
 
 use crate::debounce::{self, Handle};
-use crate::vault::Graph;
+use crate::vault::{Graph, obsidian_vault};
 
 /// The plugin's folder, relative to the vault root.
 pub const PLUGIN_DIR: &str = ".obsidian/plugins/notes-backdrop";
@@ -95,6 +95,16 @@ impl PresenceState {
     pub fn save(&self) -> Option<(&str, f64)> {
         Some((self.saved.as_deref()?, self.saved_at?))
     }
+
+    /// This state as seen from the folder `inside` the vault ("Work", "Work/2026"): paths
+    /// become relative to it, and notes elsewhere in the vault are dropped.
+    fn seen_from(mut self, inside: &Path) -> PresenceState {
+        let strip = |p: String| Some(Path::new(&p).strip_prefix(inside).ok()?.to_str()?.to_string());
+        self.active = self.active.and_then(strip);
+        self.links = self.links.into_iter().filter_map(strip).collect();
+        self.saved = self.saved.and_then(strip);
+        self
+    }
 }
 
 /// Now in ms since the epoch.
@@ -150,7 +160,8 @@ pub struct PresenceWatcher {
 /// per change already, so this only folds the temp-file-and-rename pair together.
 const DEBOUNCE: Duration = Duration::from_millis(50);
 
-/// Watches the state file of the vault at `root`. `on_state` runs on a background
+/// Watches the state file of the vault that `root` is, or is a folder of (the states' paths
+/// are then relative to `root`, like the graph's). `on_state` runs on a background
 /// thread: once at start with the current state (`None` if there is none), then each
 /// time the file's content changes.
 ///
@@ -161,7 +172,9 @@ const DEBOUNCE: Duration = Duration::from_millis(50);
 /// the vault would wake for every note saved and, on a big vault, cost a walk of the
 /// whole tree to set up.
 pub fn watch(root: &Path, on_state: impl Fn(Option<PresenceState>) + Send + 'static) -> notify::Result<PresenceWatcher> {
-    let root = root.to_path_buf();
+    let vault = obsidian_vault(root).unwrap_or_else(|| root.to_path_buf());
+    let inside = root.strip_prefix(&vault).unwrap_or(Path::new("")).to_path_buf();
+    let root = vault;
     let targets: Vec<PathBuf> = PLUGIN_DIRS.iter().map(|d| root.join(d)).collect();
     let (mut watcher, handle, batches) = debounce::watcher("presence", DEBOUNCE, |_| true)?;
     let mut watched = watch_set(&root, &targets);
@@ -174,9 +187,10 @@ pub fn watch(root: &Path, on_state: impl Fn(Option<PresenceState>) + Send + 'sta
     let weak: Weak<Mutex<RecommendedWatcher>> = Arc::downgrade(&watcher);
 
     let work = move || {
+        let current = |root: &Path| read(root).map(|s| s.seen_from(&inside));
         let snapshot = || STATE_PATHS.iter().map(|rel| std::fs::read(root.join(rel)).ok()).collect::<Vec<_>>();
         let mut last = snapshot();
-        on_state(read(&root));
+        on_state(current(&root));
         while batches.next().is_some() {
             // Follow the folders: until the watch is on the deepest one that exists (a
             // folder made while the watch moved is caught by looking again).
@@ -200,7 +214,7 @@ pub fn watch(root: &Path, on_state: impl Fn(Option<PresenceState>) + Send + 'sta
             let now = snapshot();
             if now != last {
                 last = now;
-                on_state(read(&root));
+                on_state(current(&root));
             }
         }
     };
@@ -378,6 +392,27 @@ mod tests {
         std::fs::write(legacy.join("state.json"), r#"{"version":1,"active":"L.md","updated":1762400000000}"#).unwrap();
         let got = rx.recv_timeout(Duration::from_secs(5)).expect("a state from the old folder");
         assert_eq!(got.and_then(|s| s.active).as_deref(), Some("L.md"));
+    }
+
+    #[test]
+    fn follows_the_vault_around_a_subfolder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Work");
+        std::fs::create_dir_all(&root).unwrap();
+        let plugin = dir.path().join(PLUGIN_DIR);
+        std::fs::create_dir_all(&plugin).unwrap();
+        let put = |json: &str| std::fs::write(plugin.join("state.json"), json).unwrap();
+        put(r#"{"version":1,"active":"Work/2026/Plan.md","links":["Work/A.md","B.md"],"updated":1762400000000}"#);
+        let (tx, rx) = mpsc::channel();
+        let _w = watch(&root, move |s| tx.send(s).unwrap()).unwrap();
+        let s = rx.recv_timeout(Duration::from_secs(2)).unwrap().expect("the vault's state");
+        assert_eq!(s.active.as_deref(), Some("2026/Plan.md"));
+        assert_eq!(s.links, vec!["A.md".to_string()]);
+        std::thread::sleep(Duration::from_millis(200));
+        // A note outside the shown folder: Obsidian is open, but there's nothing to light up.
+        put(r#"{"version":1,"active":"Work plan.md","saved":"B.md","savedAt":1762400001000,"updated":1762400001000}"#);
+        let s = rx.recv_timeout(Duration::from_secs(5)).expect("a state after the write").unwrap();
+        assert_eq!((s.active, s.saved), (None, None));
     }
 
     #[test]

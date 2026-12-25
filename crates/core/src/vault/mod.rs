@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
 
+pub(crate) use detect::obsidian_vault;
 pub use detect::{Detection, detect};
 pub use folder::file_type;
 pub use formats::NoteExtra;
