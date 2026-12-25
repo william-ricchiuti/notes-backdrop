@@ -3,14 +3,19 @@
 # version from inside the DMG, signs the DMG with the EdDSA private key and writes an
 # <item> with its URL, length, sparkle:edSignature and minimum macOS version.
 #
-# Usage: packaging/make-appcast.sh <dmg> [<version>] [--out <file>] [--unsigned]
+# Usage: packaging/make-appcast.sh <dmg> [<version>] [--out <file>] [--notes <file>] [--unsigned]
 #   <dmg>       the signed, notarized, stapled DMG (the signature covers its exact bytes)
 #   <version>   the full version (release tag v<version>); default: VWVersion of the app inside
 #   --out       where to write the appcast (default: dist/appcast/appcast.xml). An appcast
 #               already there is kept and the new item added on top, so download the
 #               previous release's appcast.xml to that path first to keep the history.
+#   --notes     a Markdown file, shown in the update window as what's new
 #   --unsigned  no EdDSA signature (for dry runs); never publish such a feed
 # The appcast path is the last line on stdout.
+#
+# A pre-release (a version with a "-") goes on Sparkle's "beta" channel once the feed offers a
+# stable version, so people on a stable release aren't moved to a beta. While there are only
+# betas it stays on the default channel, the only one 1.0.0-beta.2 looks at.
 #
 # Private key, first found wins:
 #   VW_SPARKLE_PRIVATE_KEY  the base64 key itself (CI secret SPARKLE_PRIVATE_KEY)
@@ -21,12 +26,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DMG="" VERSION="" OUT_FILE="$ROOT/dist/appcast/appcast.xml" UNSIGNED=0
+DMG="" VERSION="" OUT_FILE="$ROOT/dist/appcast/appcast.xml" NOTES="" UNSIGNED=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --out) OUT_FILE="$2"; shift 2 ;;
+    --notes) NOTES="$2"; shift 2 ;;
     --unsigned) UNSIGNED=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     -*) echo "error: unknown option $1" >&2; exit 64 ;;
     *) if [[ -z "$DMG" ]]; then DMG="$1"; elif [[ -z "$VERSION" ]]; then VERSION="$1"; else
          echo "error: unexpected argument $1" >&2; exit 64; fi; shift ;;
@@ -36,6 +42,9 @@ if [[ -z "$DMG" || ! -f "$DMG" ]]; then
   echo "error: pass the DMG (packaging/make-dmg.sh makes it): make-appcast.sh <dmg> [<version>]" >&2
   exit 64
 fi
+[[ -z "$NOTES" || -f "$NOTES" ]] || { echo "error: $NOTES not found" >&2; exit 64; }
+# shellcheck source=feed.sh
+source "$ROOT/packaging/feed.sh"
 
 # Whatever happens below, don't leave the DMG mounted or scratch folders behind.
 MNT="" WORK=""
@@ -75,7 +84,7 @@ mkdir -p "$OUT_DIR"
 
 if [[ "$UNSIGNED" == 1 ]]; then
   # Dry run: the item generate_appcast would write, minus the signature. Needs no key.
-  LENGTH="$(stat -f %z "$DMG")"
+  LENGTH="$(wc -c <"$DMG" | tr -d ' ')"
   cat >"$OUT_FILE" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
@@ -95,6 +104,17 @@ XML
   echo "==> $OUT_FILE (UNSIGNED: for dry runs only)" >&2
   echo "$OUT_FILE"
   exit 0
+fi
+
+# A lower build number than one already in the feed would never be offered to anyone.
+CHANNEL=""
+if [[ -f "$OUT_FILE" ]]; then
+  HIGHEST="$(vw_feed_highest_build "$OUT_FILE")"
+  if ((BUILD < HIGHEST)); then
+    echo "error: the app's build number $BUILD is lower than $HIGHEST, already in $OUT_FILE; Sparkle would never offer it" >&2
+    exit 1
+  fi
+  if [[ "$VERSION" == *-* ]] && vw_feed_has_stable "$OUT_FILE"; then CHANNEL=beta; fi
 fi
 
 # generate_appcast signs only when the private key matches the app's SUPublicEDKey. On a
@@ -138,6 +158,16 @@ cp "$DMG" "$WORK/"
 [[ -f "$OUT_FILE" ]] && cp "$OUT_FILE" "$WORK/appcast.xml"
 
 ARGS=(--download-url-prefix "$PREFIX" --link "https://github.com/william-ricchiuti/notes-backdrop" --maximum-versions 10)
+# Notes sit next to the DMG under the same name; without --embed-release-notes the feed would
+# link to a file nobody uploads.
+if [[ -n "$NOTES" ]]; then
+  cp "$NOTES" "$WORK/${NAME%.dmg}.md"
+  ARGS+=(--embed-release-notes)
+fi
+if [[ -n "$CHANNEL" ]]; then
+  echo "==> $VERSION is a pre-release and a stable version is out: Sparkle channel \"$CHANNEL\"" >&2
+  ARGS+=(--channel "$CHANNEL")
+fi
 echo "==> generate_appcast ($VERSION, build $BUILD, downloads from $PREFIX)" >&2
 if [[ -n "${VW_SPARKLE_PRIVATE_KEY:-}" ]]; then
   printf '%s' "$VW_SPARKLE_PRIVATE_KEY" | "$SPARKLE_DIR/bin/generate_appcast" --ed-key-file - "${ARGS[@]}" "$WORK" >&2
@@ -149,6 +179,10 @@ fi
 
 if ! grep -q 'sparkle:edSignature=' "$WORK/appcast.xml"; then
   echo "error: appcast.xml has no EdDSA signature (generate_appcast skips signing when the key doesn't match the app's SUPublicEDKey)" >&2
+  exit 1
+fi
+if [[ -n "$CHANNEL" ]] && ! grep -q "<sparkle:channel>$CHANNEL<" "$WORK/appcast.xml"; then
+  echo "error: appcast.xml has no $CHANNEL channel, so this beta would go to everyone" >&2
   exit 1
 fi
 cp "$WORK/appcast.xml" "$OUT_FILE"
