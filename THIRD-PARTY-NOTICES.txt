@@ -1677,8 +1677,6 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  file-id 0.2.3 (https://github.com/notify-rs/notify.git)
-  notify-debouncer-full 0.7.0 (https://github.com/notify-rs/notify.git)
   notify-types 2.2.0 (https://github.com/notify-rs/notify.git)
 
 Copyright (c) 2023 Notify Contributors

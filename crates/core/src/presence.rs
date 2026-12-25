@@ -12,14 +12,14 @@
 //! then behaves exactly as it does without the plugin.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::Duration;
 
-use notify::RecursiveMode;
-use notify_debouncer_full::{DebounceEventResult, Debouncer, NoCache, new_debouncer_opt};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Deserialize;
 
+use crate::debounce::{self, Handle};
 use crate::vault::Graph;
 
 /// The plugin's folder, relative to the vault root.
@@ -126,12 +126,10 @@ pub fn node_for_path(graph: &Graph, rel: &str) -> Option<usize> {
     find(&qualified).or_else(|| find(basename))
 }
 
-type StateDebouncer = Debouncer<notify::RecommendedWatcher, NoCache>;
-
 /// Keeps the watch alive; dropping it stops watching.
 pub struct PresenceWatcher {
-    _debouncer: Arc<Mutex<StateDebouncer>>,
-    _worker: thread::JoinHandle<()>,
+    _watcher: Arc<Mutex<RecommendedWatcher>>,
+    _handle: Handle,
 }
 
 /// How long writes must be quiet before the file is re-read. The plugin writes once
@@ -151,30 +149,21 @@ const DEBOUNCE: Duration = Duration::from_millis(50);
 pub fn watch(root: &Path, on_state: impl Fn(Option<PresenceState>) + Send + 'static) -> notify::Result<PresenceWatcher> {
     let root = root.to_path_buf();
     let targets: Vec<PathBuf> = PLUGIN_DIRS.iter().map(|d| root.join(d)).collect();
-    let (tx, rx) = mpsc::channel::<()>();
-    let handler = move |result: DebounceEventResult| {
-        if let Ok(events) = result
-            && !events.is_empty()
-        {
-            let _ = tx.send(());
-        }
-    };
-    let mut debouncer = new_debouncer_opt::<_, notify::RecommendedWatcher, NoCache>(DEBOUNCE, None, handler, NoCache, notify::Config::default())?;
+    let (mut watcher, handle, batches) = debounce::watcher("presence", DEBOUNCE, |_| true)?;
     let mut watched = watch_set(&root, &targets);
     for dir in &watched {
-        debouncer.watch(dir, RecursiveMode::NonRecursive)?;
+        watcher.watch(dir, RecursiveMode::NonRecursive)?;
     }
-    let debouncer = Arc::new(Mutex::new(debouncer));
-    // The worker re-arms through a weak handle, so dropping the watcher still stops
-    // it: the debouncer goes, its sender with it, and `recv` ends the loop.
-    let weak: Weak<Mutex<StateDebouncer>> = Arc::downgrade(&debouncer);
+    let watcher = Arc::new(Mutex::new(watcher));
+    // The worker re-arms through a weak handle, so dropping the `PresenceWatcher` stops
+    // the watch too.
+    let weak: Weak<Mutex<RecommendedWatcher>> = Arc::downgrade(&watcher);
 
-    let worker = thread::spawn(move || {
+    let work = move || {
         let snapshot = || STATE_PATHS.iter().map(|rel| std::fs::read(root.join(rel)).ok()).collect::<Vec<_>>();
         let mut last = snapshot();
         on_state(read(&root));
-        while rx.recv().is_ok() {
-            while rx.try_recv().is_ok() {}
+        while batches.next().is_some() {
             // Follow the folders: until the watch is on the deepest one that exists (a
             // folder made while the watch moved is caught by looking again).
             loop {
@@ -200,8 +189,9 @@ pub fn watch(root: &Path, on_state: impl Fn(Option<PresenceState>) + Send + 'sta
                 on_state(read(&root));
             }
         }
-    });
-    Ok(PresenceWatcher { _debouncer: debouncer, _worker: worker })
+    };
+    thread::Builder::new().name("presence-watch".into()).spawn(work).map_err(notify::Error::io)?;
+    Ok(PresenceWatcher { _watcher: watcher, _handle: handle })
 }
 
 /// The folders to watch for `targets`: each one's deepest existing folder, sorted, once each.
@@ -227,6 +217,7 @@ fn deepest_existing(root: &Path, target: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::vault::{Vault, VaultOptions};
+    use std::sync::mpsc;
 
     const T: f64 = 1_762_400_000_000.0;
 

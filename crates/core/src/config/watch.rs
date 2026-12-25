@@ -6,14 +6,14 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use notify::RecursiveMode;
-use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
 use super::{Config, ConfigError, save};
+use crate::debounce::{self, Handle};
 
 /// How long the file must be quiet before it is reloaded.
 pub const DEBOUNCE: Duration = Duration::from_millis(100);
@@ -22,8 +22,8 @@ pub const DEBOUNCE: Duration = Duration::from_millis(100);
 pub struct ConfigWatcher {
     path: PathBuf,
     last: Arc<Mutex<Config>>,
-    _debouncer: Debouncer<notify::RecommendedWatcher, RecommendedCache>,
-    _worker: thread::JoinHandle<()>,
+    _watcher: RecommendedWatcher,
+    _handle: Handle,
 }
 
 impl ConfigWatcher {
@@ -43,31 +43,16 @@ pub fn watch(path: &Path, current: Config, on_change: impl Fn(Config) + Send + '
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).to_path_buf();
     std::fs::create_dir_all(&dir).map_err(notify::Error::io)?;
     let name: OsString = path.file_name().map(Into::into).unwrap_or_default();
-    let (tx, rx) = mpsc::channel::<()>();
-
-    let mut debouncer = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| match result {
-        Ok(events) => {
-            let ours = events
-                .iter()
-                .any(|e| e.event.need_rescan() || e.event.paths.iter().any(|p| p.file_name() == Some(name.as_os_str())));
-            if ours {
-                let _ = tx.send(());
-            }
-        }
-        Err(errors) => {
-            for e in errors {
-                eprintln!("config watcher error: {e}");
-            }
-        }
-    })?;
-    debouncer.watch(&dir, RecursiveMode::NonRecursive)?;
+    // The folder also holds the layout cache, which is written far more often.
+    let (mut watcher, handle, batches) =
+        debounce::watcher("config", DEBOUNCE, move |p| p.file_name() == Some(name.as_os_str()))?;
+    watcher.watch(&dir, RecursiveMode::NonRecursive)?;
 
     let last = Arc::new(Mutex::new(current));
-    let worker = {
+    {
         let (path, last) = (path.clone(), last.clone());
-        thread::spawn(move || {
-            while rx.recv().is_ok() {
-                while rx.try_recv().is_ok() {}
+        let work = move || {
+            while batches.next().is_some() {
                 // A deleted file is not an edit back to the defaults.
                 let loaded = match std::fs::read_to_string(&path).map_err(ConfigError::Io).and_then(|t| Config::from_json(&t)) {
                     Ok(l) => l,
@@ -88,9 +73,10 @@ pub fn watch(path: &Path, current: Config, on_change: impl Fn(Config) + Send + '
                 drop(seen);
                 on_change(loaded.config);
             }
-        })
-    };
-    Ok(ConfigWatcher { path, last, _debouncer: debouncer, _worker: worker })
+        };
+        thread::Builder::new().name("config-watch".into()).spawn(work).map_err(notify::Error::io)?;
+    }
+    Ok(ConfigWatcher { path, last, _watcher: watcher, _handle: handle })
 }
 
 #[cfg(test)]
