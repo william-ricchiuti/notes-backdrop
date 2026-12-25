@@ -18,7 +18,7 @@ use objc2_core_foundation::{CFData, CFRetained, CGAffineTransform};
 use objc2_core_graphics::{CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage, CGImageAlphaInfo, kCGColorSpaceSRGB};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, NSValue};
 use objc2_io_surface::IOSurfaceRef;
-use objc2_metal::{MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
+use objc2_metal::{MTLDevice, MTLGPUFamily, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
 use objc2_quartz_core::{
     CAAnimation, CAAnimationGroup, CABasicAnimation, CAFrameRateRange, CAKeyframeAnimation, CALayer, CAMediaTiming, CAMediaTimingFunction, CAMetalLayer,
     CATransaction, kCAAnimationDiscrete, kCAFillModeBoth, kCAFilterLinear, kCAMediaTimingFunctionEaseInEaseOut,
@@ -92,7 +92,11 @@ impl SceneLayer {
                 false,
             );
             desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-            desc.setStorageMode(MTLStorageMode::Shared);
+            // Shared on Apple GPUs only. On an Intel Mac Metal's own choice for textures
+            // (managed) stays: its GPU may refuse a shared one, and then nothing is ever drawn.
+            if hal.raw_device().supportsFamily(MTLGPUFamily::Apple7) {
+                desc.setStorageMode(MTLStorageMode::Shared);
+            }
             let raw = hal.raw_device().newTextureWithDescriptor_iosurface_plane(&desc, &surface, 0)?;
             let extent = wgpu::hal::CopyExtent { width: w, height: h, depth: 1 };
             let hal_texture = wgpu::hal::metal::Device::texture_from_raw(raw, SCENE_LAYER_FORMAT, MTLTextureType::Type2D, 1, 1, extent, None);
