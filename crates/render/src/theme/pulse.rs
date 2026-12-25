@@ -73,7 +73,7 @@ fn tint(graph: &LayoutGraph, _look: &Look, i: usize) -> [f32; 3] {
 
 /// A note's dot radius in points, from its importance and the size of the vault.
 fn core(importance: f32, ghost: bool, notes: usize) -> f32 {
-    if ghost { 0.8 } else { (1.0 + importance.sqrt() * 4.4) * super::small_vault_boost(notes) }
+    if ghost { 0.8 } else { super::small_vault_dot(1.0 + importance.sqrt() * 4.4, notes) }
 }
 
 pub(super) fn build(

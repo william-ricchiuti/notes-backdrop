@@ -156,7 +156,7 @@ pub(super) fn build(
 /// A note's solid dot radius (points) and ink alpha, from its importance and the size
 /// of the vault.
 fn dot(importance: f32, notes: usize) -> (f32, f32) {
-    ((0.85 + importance.sqrt() * 5.6) * super::small_vault_boost(notes), 0.74 + importance.sqrt() * 0.24)
+    (super::small_vault_dot(0.85 + importance.sqrt() * 5.6, notes), 0.74 + importance.sqrt() * 0.24)
 }
 
 /// The ink bleed for each edited note: fresh ink on its dot and a wet front that

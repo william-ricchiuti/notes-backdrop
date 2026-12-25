@@ -486,6 +486,9 @@ mod tests {
         // Neighbours are 3.5 pt apart on screen; at full size the 4 pt dots would overlap.
         assert!(data.nodes.iter().all(|d| d.radius < 1.75), "{}", data.nodes[0].radius);
         assert!(data.nodes.iter().all(|d| d.radius >= MIN_DOT * 0.7));
+        // Smaller dots are more solid, so their colour still shows.
+        assert!(data.nodes.iter().all(|d| d.color[3] > 0.55 * 0.7), "{}", data.nodes[0].color[3]);
+        assert!(solidity(1.0) == 1.0 && solidity(0.2) > 1.4);
         // The glow shrinks and fades with them.
         assert!(data.glow[0].radius < 6.0 && data.glow[0].color[3] < 0.05);
     }

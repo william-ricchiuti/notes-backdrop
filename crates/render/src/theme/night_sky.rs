@@ -62,7 +62,6 @@ pub(super) fn build(
     let screen: Vec<[f32; 2]> = positions[..n].iter().map(|p| framing.apply(*p)).collect();
     let imp = |i: usize| look.node_importance.get(i).copied().unwrap_or(0.0);
     let visible = |i: usize| look.node_color.get(i).is_none_or(|c| c[3] > 0.0);
-    let boost = super::small_vault_boost(n);
     let mut data = SceneData::default();
 
     // Constellations: only links between notes of the same tag, faint and thin.
@@ -90,7 +89,7 @@ pub(super) fn build(
             data.nodes.push(NodeInstance { center: screen[i], radius: 0.6, color: [r, g, b, 0.25] });
             continue;
         }
-        let core = (0.7 + p.sqrt() * 2.6) * boost;
+        let core = super::small_vault_dot(0.7 + p.sqrt() * 2.6, n);
         data.nodes.push(NodeInstance { center: screen[i], radius: core, color: [r, g, b, 0.75 + p * 0.25] });
         data.glow.push(NodeInstance { center: screen[i], radius: core * 4.0 + 3.0, color: [r, g, b, 0.10 + p * 0.35] });
         if p > 0.22 {
