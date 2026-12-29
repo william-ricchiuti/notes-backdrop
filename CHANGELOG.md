@@ -7,6 +7,8 @@ All notable changes to Notes Backdrop (called Constellate, and Vault Wallpaper, 
 
 ## [Unreleased]
 
+## [1.0.0-beta.3] - 2026-12-28
+
 ### Fixed: privacy
 
 - A folder under **Ignored paths** is hidden however you type it: `Private/`, `/Private`,
@@ -196,5 +198,6 @@ The first beta of the native macOS app, a rewrite of the web version
 
 - Native versions of most web themes (they draw with Default for now).
 
-[Unreleased]: https://github.com/william-ricchiuti/notes-backdrop/compare/v1.0.0-beta.2...HEAD
+[Unreleased]: https://github.com/william-ricchiuti/notes-backdrop/compare/v1.0.0-beta.3...HEAD
+[1.0.0-beta.3]: https://github.com/william-ricchiuti/notes-backdrop/releases/tag/v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/william-ricchiuti/notes-backdrop/releases/tag/v1.0.0-beta.2
