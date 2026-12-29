@@ -1,0 +1,57 @@
+# The checks that need no Mac: the shell scripts and the Obsidian plugin. About two minutes on
+# Linux, so there is no path filter: every pull request and every commit on main gets a run.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Explicit bash runs with -eo pipefail.
+    shell: bash
+
+jobs:
+  scripts:
+    name: shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # shellcheck comes with the runner.
+      - name: bash -n and shellcheck
+        run: |
+          git ls-files -z '*.sh' ':!vendor' | xargs -0 -n 1 bash -n
+          git ls-files -z '*.sh' ':!vendor' | xargs -0 shellcheck -x -S warning
+
+      - name: Release script tests
+        run: for t in release appcast ci-green cask; do echo "== $t"; "packaging/tests/$t.sh"; done
+
+  plugin:
+    name: Obsidian plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: obsidian-plugin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Node comes with the runner. The build type-checks first (tsc -noEmit).
+      - run: npm ci
+      - run: npm run build
+      - run: npm test --if-present

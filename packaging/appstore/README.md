@@ -158,7 +158,8 @@ without them.
 
 ### 6. Fill in the listing and submit
 
-1. App Store Connect > the app > **macOS App** > **1.1 Prepare for Submission**.
+1. App Store Connect > the app > **macOS App** > the new version, "Prepare for Submission"
+   (1.1 for the rename).
 2. Paste from `listing.md`: promotional text, description, keywords, support URL, marketing
    URL. Drag the five `screenshots/*.jpg` into the screenshots box, in their numbered order.
 3. **Build** > **+** > pick the build you uploaded.
@@ -178,7 +179,7 @@ The code is the same in both builds. It checks at run time whether it is sandbox
 (`APP_SANDBOX_CONTAINER_ID`, which macOS sets) and only then does the extra work:
 
 - **Vault access.** The sandbox lets the app read only what the user picked in an open panel,
-  until it quits. Choose Vault… (and the first-run panel) saves a read-only, security-scoped
+  until it quits. Choose Folder… (and the first-run panel) saves a read-only, security-scoped
   bookmark as `vault.bookmark` next to the config; at launch it is resolved and
   `startAccessingSecurityScopedResource` reopens the vault for the scan, the FSEvents watcher
   and the Obsidian plugin's `state.json`. If the bookmark is missing or points elsewhere (a
@@ -262,7 +263,10 @@ App Store Connect, and the last steps publish.
 
 ### Each release
 
-1. Build and sign (the build number is the commit count, so it goes up by itself; set
+1. Raise `packaging/appstore/marketing-version` above the version that is live, and commit it.
+   App Store Connect refuses a version that has already been released, and nothing else in the
+   release changes this file.
+2. Build and sign (the build number is the commit count, so it goes up by itself; set
    `VW_BUILD_NUMBER` to override):
 
    ```bash
@@ -277,9 +281,9 @@ App Store Connect, and the last steps publish.
    every file a build writes with `com.apple.provenance`, and `productbuild` would turn each
    tag into a `._` file in the package, so the script repacks the payload without them and
    stops if any are left.
-2. Optional check that it installs and runs signed: `sudo installer -store -pkg dist/appstore/Notes-Backdrop-*.pkg -target /`
+3. Optional check that it installs and runs signed: `sudo installer -store -pkg dist/appstore/Notes-Backdrop-*.pkg -target /`
    (then delete the installed copy).
-3. **Upload** with either
+4. **Upload** with either
    - **Transporter** (free on the Mac App Store): sign in, drag in the `.pkg`, Deliver; or
    - the command line:
 
@@ -290,17 +294,18 @@ App Store Connect, and the last steps publish.
 
    App Store builds are **not** notarized: `notarytool` is only for the DMG. Apple processes the
    build for 10–30 minutes and emails if it finds a problem.
-4. Optional: TestFlight > macOS > add yourself as an internal tester and install the build from
+5. Optional: TestFlight > macOS > add yourself as an internal tester and install the build from
    the TestFlight app, to try the real store-signed app before review.
-5. **App page** (App Store Connect > the app > macOS App > 1.0 Prepare for Submission): paste
+6. **App page** (App Store Connect > the app > macOS App > the new version, "Prepare for
+   Submission"): paste
    the text from `listing.md`, upload `screenshots/*.jpg`, pick the build, set the copyright,
    App Review contact and notes (in `listing.md`). Then:
    - App Privacy > Get Started > "No, we do not collect data from this app"; publish it.
-     Privacy policy URL is required even so (placeholder in `listing.md`).
+     Privacy policy URL is required even so (it's in `listing.md`).
    - Pricing and Availability > Free, all territories (or pick).
    - Age Rating > answer None to everything (4+).
    - Category: Productivity, secondary Utilities.
-6. **Submit for Review** (Add for Review > Submit). Choose "Manually release this version" so
+7. **Submit for Review** (Add for Review > Submit). Choose "Manually release this version" so
    you can publish it alongside a DMG release. Review usually takes a day or two; answer any
    questions in Resolution Center.
 
@@ -309,7 +314,8 @@ App Store Connect, and the last steps publish.
 - **Guideline 2.4.5 (Mac apps):** the app must work without asking for more than it needs. Each
   entitlement is justified above and in the review notes.
 - **Reviewers need a vault.** Any folder of Markdown files works; the review notes say so and
-  point at a sample vault (link to fill in).
+  link to `demo-vault.zip` on `main`. If you change `make-demo-vault.py`, rebuild and push the
+  zip before submitting.
 - **Minimum OS:** the binary's own minimum is older than the 13.0 in `Info.plist` (see
   `../README.md` on `MACOSX_DEPLOYMENT_TARGET`). That is allowed; if validation ever objects,
   that is the place to look.
@@ -345,6 +351,6 @@ App Store Connect, and the last steps publish.
     must print nothing. Still set through KVC, all public `WKPreferences` properties:
     `tabFocusesLinks` and `inactiveSchedulingPolicy` (the latter only if the app asks for a
     background-throttling policy, which it doesn't).
-- **Name:** the store name is "Notes Backdrop" if App Store Connect accepts it (not checked yet), else
+- **Name:** the store name is "Notes Backdrop" if App Store Connect accepts it, else
   "Notes Backdrop: Wallpaper" (25 of 30 characters). The app on the Mac is "Notes Backdrop" either way. Don't
   put "Obsidian" in the name or keywords (someone else's trademark, guideline 5.2.1).

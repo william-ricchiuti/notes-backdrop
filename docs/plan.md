@@ -56,7 +56,7 @@ Themes may be designed from scratch for this, not ported.
 | D3 force sim in a web worker | Rust layout engine on a background thread, positions cached to disk |
 | Canvas2D + one WebGL path | wgpu (Metal on Mac): GPU instancing, HDR, real bloom |
 | `settings.html` served over HTTP | Same UI (adapted) in a settings window that opens on demand, no port |
-| `config.json` next to the script | `~/Library/Application Support/Obsidian Live Wallpaper/config.json`, old file imported on first run |
+| `config.json` next to the script | `~/Library/Application Support/Notes Backdrop/config.json`; the old file comes in through Import Web Version Settings… |
 | 16 themes + 18 presets of the default renderer | Default renderer first (unlocks all 18 presets), then themes in tiers |
 
 Config keys that disappear: `port`, `refreshMs`, `renderer`, `fastHash`. Every other key keeps its name
@@ -112,7 +112,8 @@ Plain version: five parts, each with one job, talking inside the same program.
      `objc2-app-kit` for the Mac-specific window settings.
    - Pauses rendering when the window is covered (`NSWindow.occlusionState`): fullscreen apps,
      another Space, screen locked, display asleep.
-   - Power: obeys Low Power Mode, on-battery and thermal state with a lower fps cap or a still frame.
+   - Power: holds still in Low Power Mode, and on battery unless motion is Showcase. It
+     holds still while the Mac is running hot too.
    - Display changes: monitor plugged in or out, resolution changes, "span across monitors" as one
      layout over all screens.
    - Menu bar (`tray-icon` + `muda`): pick theme or preset, pause, open settings, export PNG, quit.
@@ -159,8 +160,8 @@ for the current version.
 
 #### Phase 1 results
 Done 2026-11-05 in `crates/core` (`vw_core::vault`).
-- Parity with `parser.js`: identical graphs and excerpts on the edge-case fixture, the
-  Willy-AI vault and a 35,000-note synthetic vault ([`parity/`](../parity/README.md)).
+- Parity with `parser.js`: identical graphs and excerpts on the edge-case fixture, a
+  real vault and a 35,000-note synthetic vault ([`parity/`](../parity/README.md)).
 - Full scan, warm cache: about 30–60 ms for the real vault (2,597 notes) and 0.5–0.9 s for
   35,000 notes. Building the graph takes 3.4 ms and 45 ms.
 - Save to new graph: 110–140 ms on small vaults, 170–300 ms on 35,000 notes. The web version
@@ -190,7 +191,8 @@ Done 2026-11-06 in `crates/core` (`vw_core::layout`).
 - Positions are cached. A relaunch shows the settled layout in 3 ms for the real vault and
   42 ms for 35,000 notes, with no layout work.
 - Change from the web version, for lightness: after an edit, only changed notes and their
-  direct neighbours move; everything else stays pinned. One new note relaxes in 72 ms on the
+  direct neighbours move; everything else stays pinned. (Since 2026-12-25 a changed
+  note with more than 32 links moves without its neighbours.) One new note relaxes in 72 ms on the
   real vault (550 ms at 35,000) and the rest of the graph moves 0 px. A big change (over a
   fifth of the graph) still relaxes everything.
 - Possible later: at 35,000 notes the local relax rebuilds the whole quadtree every tick;

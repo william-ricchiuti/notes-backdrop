@@ -76,5 +76,5 @@ fn main() {
             }
         }
     }
-    write_png(std::path::Path::new(&out), [w, h], &rgba).unwrap();
+    write_png(std::path::Path::new(&out), [w, h], scale, &rgba).unwrap();
 }

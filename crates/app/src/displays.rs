@@ -36,6 +36,14 @@ pub fn monitors(event_loop: &ActiveEventLoop) -> Vec<Geom> {
         .collect()
 }
 
+/// Where a window really is, in [`Geom`]'s coordinates. AppKit counts from the bottom left
+/// of the main display, the one at 0, 0. `None` when that display isn't in `monitors`.
+pub fn window_rect(window: &objc2_app_kit::NSWindow, monitors: &[Geom]) -> Option<[f64; 4]> {
+    let main = monitors.iter().find(|m| m.x == 0.0 && m.y == 0.0)?;
+    let f = window.frame();
+    Some([f.origin.x, main.h - (f.origin.y + f.size.height), f.size.width, f.size.height])
+}
+
 /// Span mode is opt-in for now: `VW_SPAN=1`.
 pub fn span_from_env() -> bool {
     std::env::var("VW_SPAN").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))

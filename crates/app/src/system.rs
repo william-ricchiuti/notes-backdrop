@@ -9,6 +9,7 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSNotificationCenter, NSObjectProtocol, NSOperationQueue, NSString};
+use vw_core::rules::AwayCause;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SysEvent {
@@ -16,13 +17,13 @@ pub enum SysEvent {
     Displays,
     /// The user can't see the screens any more: displays asleep, screen locked, or
     /// another user's session took over.
-    Away,
-    /// The user is back: displays woke, the screen was unlocked, or this session
+    Away(AwayCause),
+    /// That cause ended: displays woke, the screen was unlocked, or this session
     /// became active again.
-    Back,
+    Back(AwayCause),
     /// The visible Space changed; occlusion may have changed with it.
     Space,
-    /// Low Power Mode or the power source changed.
+    /// Low Power Mode, the power source or the thermal state changed.
     Power,
     /// A volume mounted or unmounted (the vault may live on it).
     Mounts,
@@ -53,7 +54,7 @@ pub fn observe(send: impl Fn(SysEvent) + Clone + 'static) -> Observers {
         NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification, NSWorkspaceDidWakeNotification, NSWorkspaceDidMountNotification,
         NSWorkspaceDidUnmountNotification,
     };
-    use objc2_foundation::NSProcessInfoPowerStateDidChangeNotification;
+    use objc2_foundation::{NSProcessInfoPowerStateDidChangeNotification, NSProcessInfoThermalStateDidChangeNotification};
 
     let mut tokens = Vec::new();
     let default = NSNotificationCenter::defaultCenter();
@@ -71,18 +72,19 @@ pub fn observe(send: impl Fn(SysEvent) + Clone + 'static) -> Observers {
         };
         add(&default, NSApplicationDidChangeScreenParametersNotification, SysEvent::Displays);
         add(&default, NSProcessInfoPowerStateDidChangeNotification, SysEvent::Power);
-        add(&workspace, NSWorkspaceScreensDidSleepNotification, SysEvent::Away);
-        add(&workspace, NSWorkspaceWillSleepNotification, SysEvent::Away);
-        add(&workspace, NSWorkspaceSessionDidResignActiveNotification, SysEvent::Away);
-        add(&workspace, NSWorkspaceScreensDidWakeNotification, SysEvent::Back);
-        add(&workspace, NSWorkspaceDidWakeNotification, SysEvent::Back);
-        add(&workspace, NSWorkspaceSessionDidBecomeActiveNotification, SysEvent::Back);
+        add(&default, NSProcessInfoThermalStateDidChangeNotification, SysEvent::Power);
+        add(&workspace, NSWorkspaceScreensDidSleepNotification, SysEvent::Away(AwayCause::Asleep));
+        add(&workspace, NSWorkspaceWillSleepNotification, SysEvent::Away(AwayCause::Asleep));
+        add(&workspace, NSWorkspaceSessionDidResignActiveNotification, SysEvent::Away(AwayCause::SwitchedOut));
+        add(&workspace, NSWorkspaceScreensDidWakeNotification, SysEvent::Back(AwayCause::Asleep));
+        add(&workspace, NSWorkspaceDidWakeNotification, SysEvent::Back(AwayCause::Asleep));
+        add(&workspace, NSWorkspaceSessionDidBecomeActiveNotification, SysEvent::Back(AwayCause::SwitchedOut));
         add(&workspace, NSWorkspaceActiveSpaceDidChangeNotification, SysEvent::Space);
         add(&workspace, NSWorkspaceDidMountNotification, SysEvent::Mounts);
         add(&workspace, NSWorkspaceDidUnmountNotification, SysEvent::Mounts);
         // Screen lock has no public AppKit notification; loginwindow posts these.
-        add(&distributed, &NSString::from_str("com.apple.screenIsLocked"), SysEvent::Away);
-        add(&distributed, &NSString::from_str("com.apple.screenIsUnlocked"), SysEvent::Back);
+        add(&distributed, &NSString::from_str("com.apple.screenIsLocked"), SysEvent::Away(AwayCause::Locked));
+        add(&distributed, &NSString::from_str("com.apple.screenIsUnlocked"), SysEvent::Back(AwayCause::Locked));
     }
     let power_send = send.clone();
     let power_source = crate::power::SourceWatch::new(move || power_send(SysEvent::Power));

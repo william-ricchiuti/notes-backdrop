@@ -20,9 +20,9 @@ use crate::{EdgeInstance, Framing, NodeInstance};
 pub(super) const DURATION: f32 = 2.6;
 
 const BACKGROUND: [f32; 3] = [0.030, 0.037, 0.052];
-/// Notes and links: a cool, light grey, with only a hint of each tag's hue.
+/// Notes and links: a cool, light grey, leaning halfway to each tag's hue.
 const SLATE: [f32; 3] = [0.66, 0.70, 0.77];
-const TAG_HINT: f32 = 0.3;
+const TAG_HINT: f32 = 0.5;
 /// Light is warm white tinted by the saved note's colour.
 const LIGHT: [f32; 3] = [1.0, 0.96, 0.88];
 
@@ -71,9 +71,9 @@ fn tint(graph: &LayoutGraph, _look: &Look, i: usize) -> [f32; 3] {
     }
 }
 
-/// A note's dot radius in points, from its importance.
-fn core(importance: f32, ghost: bool) -> f32 {
-    if ghost { 0.8 } else { 1.1 + importance.sqrt() * 3.4 }
+/// A note's dot radius in points, from its importance and the size of the vault.
+fn core(importance: f32, ghost: bool, notes: usize) -> f32 {
+    if ghost { 0.8 } else { super::small_vault_dot(1.0 + importance.sqrt() * 4.4, notes) }
 }
 
 pub(super) fn build(
@@ -99,7 +99,7 @@ pub(super) fn build(
         }
         let lo = imp(s).min(imp(t)).sqrt();
         let [r, g, b] = mix(mix(tint(graph, look, s), tint(graph, look, t), 0.5), SLATE, 0.5);
-        data.edges.push(EdgeInstance { a: screen[s], b: screen[t], color: [r, g, b, (0.11 + lo * 0.26) * density], width: 0.55 + lo * 0.6 });
+        data.edges.push(EdgeInstance { a: screen[s], b: screen[t], color: [r, g, b, (0.07 + lo * 0.29) * density], width: 0.55 + lo * 0.6 });
     }
 
     // Small notes first so hubs draw on top.
@@ -108,7 +108,7 @@ pub(super) fn build(
     for i in order {
         let p = imp(i);
         let [r, g, b] = tint(graph, look, i);
-        let radius = core(p, graph.ghost[i]);
+        let radius = core(p, graph.ghost[i], n);
         if graph.ghost[i] {
             data.nodes.push(NodeInstance { center: screen[i], radius, color: [r, g, b, 0.3] });
             continue;
@@ -121,7 +121,7 @@ pub(super) fn build(
 
     if style.labels && look.label_count > 0 {
         let no_dof = |_: [f32; 2]| 0.0;
-        data.text = place_labels(look, &screen, n, size, style, false, &no_dof);
+        data.text = place_labels(look, &screen, n, size, style, 1.0, false, &no_dof);
         for t in &mut data.text {
             t.color = [0.80, 0.83, 0.89, 0.62];
             t.size *= 0.88;
@@ -193,7 +193,7 @@ pub(super) fn burst_actors(
     let light = mix(tint(graph, look, node), LIGHT, 0.6);
     let colour = |a: f32| [light[0], light[1], light[2], a];
     let origin = at(node);
-    let c0 = core(imp(node), graph.ghost[node]);
+    let c0 = core(imp(node), graph.ghost[node], n);
     let mut actors = Vec::new();
 
     // The ring opening on the saved note, and a glow that lingers on it.
@@ -234,7 +234,7 @@ pub(super) fn burst_actors(
                 keys: travel(a, b, window, peak),
                 ..BurstActor::fixed(BurstKind::PulseComet, comet, 1, [0.0, 1.0], a)
             });
-            let c = core(imp(to), graph.ghost[to]);
+            let c = core(imp(to), graph.ghost[to], n);
             let spark = BurstInstance { center: [0.0; 2], core: c * 0.8 + 1.0, reach: c * 2.5 + 8.0, color: colour(1.0), progress: 0.0 };
             let fade = if hop == 0 { 0.32 } else { 0.18 };
             actors.push(BurstActor { keys: glint(b, window[1], fade, peak * 0.9), ..BurstActor::fixed(BurstKind::PulseGlint, spark, 1, [0.0, 1.0], b) });

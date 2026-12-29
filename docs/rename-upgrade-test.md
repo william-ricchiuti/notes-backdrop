@@ -40,9 +40,10 @@ the by-hand check, on a Mac with a configured Constellate beta. Nothing here del
 10. With `~/Library/Application Support/Notes Backdrop/config.json` already there before the
     first launch, nothing is copied and the marker says so.
 11. `--config <file>` skips the migration.
-12. The App Store build skips the migration (sandbox: a new container that can't see the old
-    one). Re-pick the folder, or use **Import Web Version Settings…** on the old container's
-    `config.json`.
+12. The App Store build keeps the old bundle id, so it keeps its sandbox container. It copies
+    the container's `Constellate` folder to `Notes Backdrop` inside it, says "Constellate is now
+    Notes Backdrop", and shows no "still running" alert. Folder access and Start at Login carry
+    on. It can't see the DMG version's settings, and the DMG version doesn't copy from it.
 
 ## Not migrated, by design
 

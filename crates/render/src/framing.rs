@@ -171,7 +171,7 @@ impl Framing {
             .map(|p| ((p[0] - ccx) / hx).hypot((p[1] - ccy) / hy))
             .filter(|r| r.is_finite())
             .fold(0.0f32, f32::max);
-        let outer = (r_max > 1.0).then(|| OuterRing {
+        let outer = (r_max > 1.0).then_some(OuterRing {
             hx,
             hy,
             r_max,

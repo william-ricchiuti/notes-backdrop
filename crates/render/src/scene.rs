@@ -114,6 +114,11 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
+/// Whether a background is light enough to need dark text and no glow.
+fn is_light(c: [f32; 3]) -> bool {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4
+}
+
 /// The style for a config. `light` selects the light colours.
 pub fn style_from_config(cfg: &Config, light: bool) -> SceneStyle {
     let (bg, accent) = if light { (&cfg.light_background, &cfg.light_accent) } else { (&cfg.background, &cfg.accent) };
@@ -137,7 +142,7 @@ pub fn style_from_config(cfg: &Config, light: bool) -> SceneStyle {
             config::EdgeStyle::None => EdgeStyle::None,
         },
         // Glow reads as light on dark backgrounds only; on light ones it muddies.
-        glow: if cfg.node_glow && !light { cfg.glow_intensity as f32 } else { 0.0 },
+        glow: if cfg.node_glow && !light && !is_light(background) { cfg.glow_intensity as f32 } else { 0.0 },
         chromatic: if cfg.chromatic_bloom { cfg.chromatic_bloom_intensity as f32 * 4.0 } else { 0.0 },
         vignette: if cfg.vignette { 0.35 } else { 0.0 },
         grain: if cfg.grain { 0.5 } else { 0.0 },
@@ -200,6 +205,30 @@ pub struct SceneData {
     pub text: Vec<TextItem>,
 }
 
+/// The smallest dot the default look draws, in points: about two Retina pixels across.
+const MIN_DOT: f32 = 1.0;
+
+/// How much the default look shrinks its dots. The layout spaces notes by the same
+/// radii they are drawn with, so when a big vault is scaled down to fit the screen
+/// the dots must shrink with it, or they overlap into one solid shape. Past about 700
+/// notes they shrink a little more, so the links between them show. Smaller vaults
+/// that fit at full size (scale 1 or more) are drawn as before.
+fn dot_scale(framing: &Framing, notes: usize, auto_scale: bool) -> f32 {
+    let crowd = if !auto_scale { 1.0 } else { (700.0 / notes.max(1) as f32).powf(0.2).clamp(0.6, 1.0) };
+    framing.sx.min(framing.sy).clamp(0.2, 1.0) * crowd
+}
+
+/// Dots drawn smaller get more solid, or a big vault's colours fade into the background
+/// (pastel dots on paper nearly vanished). A factor, so dimmed notes stay dimmer.
+fn solidity(scale: f32) -> f32 {
+    1.0 + 0.55 * (1.0 - scale)
+}
+
+/// Fainter glow per note in big vaults: overlapping glows add up to a flat fog.
+fn glow_density(notes: usize, auto_scale: bool) -> f32 {
+    if !auto_scale { 1.0 } else { (600.0 / notes.max(1) as f32).sqrt().clamp(0.3, 1.0) }
+}
+
 /// Builds the scene for one screen of `width` x `height` points.
 pub fn build_scene(
     graph: &LayoutGraph,
@@ -217,6 +246,7 @@ pub fn build_scene(
     let dist = |p: [f32; 2]| ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)).sqrt() / reach;
     let importance = |i: usize| look.node_importance.get(i).copied().unwrap_or(0.0);
     let tune = tuning(style, n, graph.links.len());
+    let (scale, haze) = (dot_scale(framing, n, style.auto_scale), glow_density(n, style.auto_scale));
     let mut data = SceneData::default();
 
     if style.halos && look.halo_alpha > 0.0 {
@@ -254,8 +284,13 @@ pub fn build_scene(
     order.sort_by(|&a, &b| importance(a).total_cmp(&importance(b)));
     for i in order {
         let Some(&color) = look.node_color.get(i) else { continue };
-        let mut radius = look.node_radius.get(i).copied().unwrap_or(2.0);
-        let mut alpha = color[3];
+        if color[3] <= 0.0 {
+            // Out of focus (Focus note): neither the dot nor its glow.
+            continue;
+        }
+        let full = look.node_radius.get(i).copied().unwrap_or(2.0);
+        let mut radius = (full * scale).max(MIN_DOT).min(full);
+        let mut alpha = (color[3] * solidity(scale)).min(1.0);
         let mut dof_alpha = 1.0;
         if tune.depth_of_field {
             let d = dist(screen[i]);
@@ -269,35 +304,55 @@ pub fn build_scene(
             // note, faint unless the note is important; overall strength comes from
             // the composite's glow intensity.
             let imp = importance(i);
+            // Dimmed notes (stale ones under Recency) glow less in proportion.
+            let dim = (color[3] / (0.55 + imp * 0.35)).min(1.0);
             data.glow.push(NodeInstance {
                 center: screen[i],
-                radius: (radius + 3.0 + radius.sqrt()) * tune.glow_scale,
-                color: [color[0], color[1], color[2], (0.08 + imp * 0.15) * dof_alpha],
+                radius: (radius + (3.0 + radius.sqrt()) * scale.sqrt()) * tune.glow_scale,
+                color: [color[0], color[1], color[2], (0.08 + imp * 0.15) * dim * haze * dof_alpha],
             });
         }
     }
 
     if style.labels && look.label_count > 0 {
-        data.text = place_labels(look, &screen, n, size, style, tune.depth_of_field, &dist);
+        data.text = place_labels(look, &screen, n, size, style, scale, tune.depth_of_field, &dist);
     }
     data
 }
 
+/// About how wide a character is drawn, in font sizes. Slightly generous for Latin,
+/// so labels never touch.
+fn char_em(c: char) -> f32 {
+    match u32::from(c) {
+        // Combining marks, joiners, variation selectors, emoji skin tones: no width of their own.
+        0x0300..=0x036F | 0x200B..=0x200F | 0x20D0..=0x20FF | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF => 0.0,
+        // East Asian wide and full-width forms.
+        0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 => 1.0,
+        0x20000..=0x3FFFD => 1.0,
+        // Emoji and pictographs are drawn a little wider still.
+        0x2600..=0x27BF | 0x1F000..=0x1FAFF => 1.25,
+        _ if c.is_uppercase() => 0.7,
+        _ => 0.55,
+    }
+}
+
 /// The web version's drawLabels: candidates in order, skipping any off-screen or
 /// overlapping an earlier label, until `label_count` are placed. Text sits 16 pt
-/// below the note's centre plus its radius.
+/// below the note's centre plus its radius (times `dot_scale`, as the dot is drawn).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn place_labels(
     look: &Look,
     screen: &[[f32; 2]],
     n: usize,
     size: [f32; 2],
     style: &SceneStyle,
+    dot_scale: f32,
     dof: bool,
     dist: &dyn Fn([f32; 2]) -> f32,
 ) -> Vec<TextItem> {
     let mut out = Vec::new();
     let bg = style.background;
-    let light_bg = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2] > 0.4;
+    let light_bg = is_light(bg);
     let text_color = if light_bg { [30.0 / 255.0, 30.0 / 255.0, 35.0 / 255.0, 0.85] } else { [245.0 / 255.0, 247.0 / 255.0, 1.0, 0.88] };
     let mut placed: Vec<[f32; 4]> = Vec::new();
     for pick in &look.labels {
@@ -312,10 +367,10 @@ pub(crate) fn place_labels(
         if dof_alpha <= 0.12 {
             continue;
         }
-        let r = look.node_radius.get(i).copied().unwrap_or(2.0);
+        let r = look.node_radius.get(i).copied().unwrap_or(2.0) * dot_scale;
         let font = (11.0 + pick.importance * 5.0).max(10.0);
         // Width estimate for overlap tests; the text renderer measures exactly.
-        let w = pick.text.chars().count() as f32 * font * 0.55;
+        let w = pick.text.chars().map(char_em).sum::<f32>() * font;
         let (x, y) = (screen[i][0], screen[i][1] + r + 16.0);
         let rect = [x - w / 2.0 - 8.0, y - font / 2.0 - 5.0, x + w / 2.0 + 8.0, y + font / 2.0 + 5.0];
         let off = rect[0] < 10.0 || rect[1] < 10.0 || rect[2] > size[0] - 10.0 || rect[3] > size[1] - 10.0;
@@ -394,5 +449,94 @@ fn push_curve(out: &mut Vec<EdgeInstance>, a: [f32; 2], b: [f32; 2], color: [f32
         let p = at(k as f32 / SEGMENTS as f32);
         out.push(EdgeInstance { a: prev, b: p, color, width });
         prev = p;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n` linkless notes on a square grid, spaced as the layout's collision pass
+    /// leaves them (just apart at full size), with the look of ordinary notes.
+    fn grid(n: usize) -> (LayoutGraph, Look, Vec<[f32; 2]>) {
+        let side = (n as f32).sqrt().ceil() as usize;
+        let graph = LayoutGraph {
+            id: (0..n).map(|i| i.to_string()).collect(),
+            tag: vec![None; n],
+            ghost: vec![false; n],
+            mtime: vec![0.0; n],
+            links: vec![],
+            degree: vec![0; n],
+            radius: vec![4.0; n],
+        };
+        let look = Look { node_color: vec![[0.5, 0.4, 1.0, 0.55]; n], node_radius: vec![4.0; n], node_importance: vec![0.0; n], ..Look::default() };
+        let positions = (0..n).map(|i| [(i % side) as f32 * 10.0, (i / side) as f32 * 10.0]).collect();
+        (graph, look, positions)
+    }
+
+    fn scaled(s: f32) -> Framing {
+        Framing { sx: s, sy: s, ..Framing::IDENTITY }
+    }
+
+    #[test]
+    fn big_vaults_keep_space_between_dots() {
+        let style = SceneStyle::default();
+        let (graph, look, positions) = grid(2500);
+        let data = build_scene(&graph, &look, &positions, &scaled(0.35), &style, [1500.0, 1000.0]);
+        // Neighbours are 3.5 pt apart on screen; at full size the 4 pt dots would overlap.
+        assert!(data.nodes.iter().all(|d| d.radius < 1.75), "{}", data.nodes[0].radius);
+        assert!(data.nodes.iter().all(|d| d.radius >= MIN_DOT * 0.7));
+        // Smaller dots are more solid, so their colour still shows.
+        assert!(data.nodes.iter().all(|d| d.color[3] > 0.55 * 0.7), "{}", data.nodes[0].color[3]);
+        assert!(solidity(1.0) == 1.0 && solidity(0.2) > 1.4);
+        // The glow shrinks and fades with them.
+        assert!(data.glow[0].radius < 6.0 && data.glow[0].color[3] < 0.05);
+    }
+
+    /// Labels drawn for two notes 200 pt apart, both titled `text`.
+    fn placed(text: &str) -> usize {
+        let pick = |node| crate::LabelPick { node, text: text.into(), importance: 0.5 };
+        let look = Look { node_radius: vec![4.0; 2], node_color: vec![[1.0; 4]; 2], labels: vec![pick(0), pick(1)], label_count: 5, ..Look::default() };
+        place_labels(&look, &[[400.0, 300.0], [600.0, 300.0]], 2, [1000.0, 600.0], &SceneStyle::default(), 1.0, false, &|_| 0.0).len()
+    }
+
+    #[test]
+    fn wide_scripts_do_not_overlap() {
+        assert_eq!(placed("twenty small letters"), 2);
+        // The same number of characters, but about twice as wide on screen.
+        assert_eq!(placed("\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30CE}\u{30FC}\u{30C8}\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30CE}\u{30FC}\u{30C8}\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30CE}\u{30FC}"), 1);
+        assert_eq!(placed("ALL CAPITALS TITLE HERE"), 1);
+        // An accent written as its own character adds no width.
+        assert_eq!(char_em('\u{301}'), 0.0);
+        assert!(char_em('\u{1F680}') > 1.0);
+    }
+
+    #[test]
+    fn light_backgrounds_get_no_glow() {
+        let with = |bg: &str| style_from_config(&Config { background: bg.into(), node_glow: true, ..Config::default() }, false).glow;
+        assert!(with("#0a0a0f") > 0.0);
+        assert_eq!(with("#efe4c9"), 0.0);
+        assert_eq!(with("#ffffff"), 0.0);
+    }
+
+    #[test]
+    fn hidden_and_dimmed_notes_do_not_glow_like_the_rest() {
+        let style = SceneStyle { depth_of_field: false, ..SceneStyle::default() };
+        let (graph, mut look, positions) = grid(3);
+        look.node_color[0][3] = 0.0;
+        look.node_color[1][3] = 0.55 * 0.22;
+        let data = build_scene(&graph, &look, &positions, &Framing::IDENTITY, &style, [200.0, 200.0]);
+        assert_eq!((data.nodes.len(), data.glow.len()), (2, 2));
+        assert!((data.glow[0].color[3] / data.glow[1].color[3] - 0.22).abs() < 1e-4);
+    }
+
+    #[test]
+    fn small_vaults_keep_their_size() {
+        let style = SceneStyle { depth_of_field: false, ..SceneStyle::default() };
+        let (graph, look, positions) = grid(300);
+        let data = build_scene(&graph, &look, &positions, &scaled(1.4), &style, [1500.0, 1000.0]);
+        assert!(data.nodes.iter().all(|d| d.radius == 4.0));
+        assert!((data.glow[0].radius - 9.0).abs() < 1e-4);
+        assert!((data.glow[0].color[3] - 0.08).abs() < 1e-6);
     }
 }

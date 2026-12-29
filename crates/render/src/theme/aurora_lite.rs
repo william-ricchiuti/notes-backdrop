@@ -52,7 +52,7 @@ pub(super) fn style(cfg: &Config, base: SceneStyle) -> SceneStyle {
         edge_style: EdgeStyle::Line,
         glow: 1.0,
         chromatic: 0.0,
-        vignette: 0.5,
+        vignette: 0.32,
         grain: 0.0,
         halos: false,
         depth_of_field: false,
@@ -149,11 +149,11 @@ fn plan_curtains(clusters: &[Cluster], size: [f32; 2]) -> Vec<Plan> {
         if weight < 0.3 && !plans.is_empty() {
             break;
         }
-        let half_width = (c.spread[0] * 2.0 + size[0] * 0.1).min(size[0] * 0.36);
+        let half_width = (c.spread[0] * 2.0 + size[0] * 0.15).min(size[0] * 0.4);
         let height = (c.spread[1] * 1.5 + size[1] * 0.24).min(size[1] * 0.6);
         let base = [c.mean[0], c.mean[1] + c.spread[1] * 0.6];
         if let Some(p) = plans.iter_mut().find(|p| {
-            (p.base[0] - base[0]).abs() < p.half_width.min(half_width) * 0.3 && (p.base[1] - base[1]).abs() < p.height.min(height) * 0.2
+            (p.base[0] - base[0]).abs() < p.half_width.min(half_width) * 0.22 && (p.base[1] - base[1]).abs() < p.height.min(height) * 0.2
         }) {
             // Nearly the same place: strengthen the earlier curtain instead.
             p.half_width = p.half_width.max(half_width);
@@ -199,7 +199,7 @@ pub(super) fn build(
         data.curtains.push(CurtainInstance {
             base: p.base,
             size: [p.half_width, p.height],
-            color: [base[0], base[1], base[2], 0.17 + 0.18 * p.weight],
+            color: [base[0], base[1], base[2], 0.22 + 0.21 * p.weight],
             top: [top[0], top[1], top[2], p.seed],
         });
     }
@@ -233,7 +233,7 @@ pub(super) fn build(
             data.nodes.push(NodeInstance { center: screen[i], radius: 0.6, color: [r, g, b, 0.22] });
             continue;
         }
-        let core = 0.65 + p.sqrt() * 2.0;
+        let core = super::small_vault_dot(0.65 + p.sqrt() * 2.0, n);
         data.nodes.push(NodeInstance { center: screen[i], radius: core, color: [r, g, b, 0.7 + p * 0.3] });
         if p > 0.12 {
             data.glow.push(NodeInstance { center: screen[i], radius: core * 3.5 + 4.0, color: [r, g, b, 0.10 + p * 0.3] });
@@ -242,7 +242,7 @@ pub(super) fn build(
 
     if style.labels && look.label_count > 0 {
         let no_dof = |_: [f32; 2]| 0.0;
-        data.text = place_labels(look, &screen, n, size, style, false, &no_dof);
+        data.text = place_labels(look, &screen, n, size, style, 1.0, false, &no_dof);
         for t in &mut data.text {
             t.color = [0.86, 0.96, 0.94, 0.70];
             t.size *= 0.92;

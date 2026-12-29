@@ -2,9 +2,11 @@
 //! `[id]: path.md`, frontmatter `title:` and `aliases:`, and blanking out code so links
 //! and tags inside it don't count.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::super::kind::{is_note_name, note_stem};
 
@@ -24,8 +26,9 @@ impl PathLinks {
     }
 }
 
+// The destination may hold one level of (parentheses), as in "Meeting%20(Q1).md".
 static INLINE_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(!?)\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([ \t]*(<[^<>\n]*>|[^\s()<>]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)"#)
+    Regex::new(r#"(!?)\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([ \t]*(<[^<>\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)"#)
         .expect("valid regex")
 });
 static REF_DEF: LazyLock<Regex> = LazyLock::new(|| {
@@ -128,44 +131,86 @@ pub fn extract_path_links(content: &str, dir: &str) -> PathLinks {
     out
 }
 
-/// The text with fenced code blocks and inline code spans replaced by spaces (newlines
-/// kept), so links and tags inside code don't count.
-pub fn blank_code(content: &str) -> String {
-    if !content.contains('`') && !content.contains("~~~") {
-        return content.to_string();
-    }
-    let mut out = String::with_capacity(content.len());
-    let mut fence: Option<(char, usize)> = None;
-    for line in content.split_inclusive('\n') {
-        // Fences may be indented or open inside a list item (`- ```` in Logseq).
-        let trimmed = line.trim_start_matches([' ', '\t']);
-        let run = |t: &str, c: char| t.chars().take_while(|&x| x == c).count();
-        match fence {
-            Some((c, n)) => {
-                let r = run(trimmed, c);
-                if r >= n && trimmed[r..].trim().is_empty() {
-                    fence = None;
+/// Where a fence (three or more backticks or tildes) starts on a line, after any
+/// indentation, list markers and callout bars: "- ```", "1. ```", "> ```". Gives the byte
+/// offset, the character and how many of it.
+fn fence_at(line: &str) -> Option<(usize, u8, usize)> {
+    let b = line.as_bytes();
+    let blank = |i: usize| matches!(b.get(i), Some(b' ' | b'\t'));
+    let mut i = 0;
+    loop {
+        match b.get(i)? {
+            b' ' | b'\t' | b'>' => i += 1,
+            b'-' | b'*' | b'+' if blank(i + 1) => i += 2,
+            b'0'..=b'9' => {
+                let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+                if digits > 9 || !matches!(b.get(i + digits), Some(b'.' | b')')) || !blank(i + digits + 1) {
+                    return None;
                 }
-                out.push_str(&blank(line));
+                i += digits + 2;
             }
-            None => {
-                let body = ["- ", "* ", "+ "]
-                    .iter()
-                    .find_map(|m| trimmed.strip_prefix(m))
-                    .map_or(trimmed, |b| b.trim_start_matches([' ', '\t']));
-                let opener = ['`', '~'].into_iter().map(|c| (c, run(body, c))).find(|&(_, r)| r >= 3);
-                if let Some((c, r)) = opener
-                    && !(c == '`' && body[r..].contains('`'))
-                {
-                    fence = Some((c, r));
-                    out.push_str(&blank(line));
-                } else {
-                    out.push_str(&blank_inline_code(line));
-                }
+            &c @ (b'`' | b'~') => {
+                let run = b[i..].iter().take_while(|&&x| x == c).count();
+                return (run >= 3).then_some((i, c, run));
             }
+            _ => return None,
         }
     }
-    out
+}
+
+/// An open code block: its fence, and whether it sits in a callout or a list item, with
+/// which it ends when it is never closed.
+struct Fence {
+    mark: u8,
+    run: usize,
+    quoted: bool,
+    nested: bool,
+}
+
+/// The text with fenced code blocks and inline code spans replaced by spaces (newlines
+/// kept), so links and tags inside code don't count.
+pub fn blank_code(content: &str) -> Cow<'_, str> {
+    if !content.contains('`') && !content.contains("~~~") {
+        return Cow::Borrowed(content);
+    }
+    let mut out = String::with_capacity(content.len());
+    // Properties are not code, whatever they hold.
+    let body = split_frontmatter(content).map_or(0, |(_, body)| body);
+    out.push_str(&content[..body]);
+    let mut fence: Option<Fence> = None;
+    for line in content[body..].split_inclusive('\n') {
+        let found = fence_at(line);
+        if let Some(f) = &fence {
+            let closes = found.is_some_and(|(at, mark, run)| {
+                mark == f.mark
+                    && run >= f.run
+                    && line[at + run..].trim().is_empty()
+                    && line[..at].bytes().all(|c| matches!(c, b' ' | b'\t' | b'>'))
+            });
+            // The callout or list item is over, and the block with it.
+            let left = (f.quoted && !line.trim_start_matches([' ', '\t']).starts_with('>'))
+                || (f.nested && !line.starts_with([' ', '\t', '\r', '\n']));
+            if closes {
+                fence = None;
+            }
+            if closes || !left {
+                out.push_str(&blank(line));
+                continue;
+            }
+            fence = None;
+        }
+        match found {
+            // A backtick after the fence means it is inline code: "```x```".
+            Some((at, mark, run)) if mark == b'~' || !line[at + run..].contains('`') => {
+                let quoted = line[..at].contains('>');
+                let nested = !quoted && (line[..at].contains(|c| c != ' ') || at >= 4);
+                fence = Some(Fence { mark, run, quoted, nested });
+                out.push_str(&blank(line));
+            }
+            _ => out.push_str(&blank_inline_code(line)),
+        }
+    }
+    Cow::Owned(out)
 }
 
 fn blank(s: &str) -> String {
@@ -177,59 +222,58 @@ fn blank_inline_code(line: &str) -> String {
     if !line.contains('`') {
         return line.to_string();
     }
+    // Every run of backticks, and the next one as long: found once from the back, so a long
+    // line of stray backticks isn't searched to its end for each of them.
     let b = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
+    let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
-    let mut copied = 0;
     while i < b.len() {
-        if b[i] != b'`' {
-            i += 1;
-            continue;
+        let n = b[i..].iter().take_while(|&&c| c == b'`').count();
+        if n > 0 {
+            runs.push((i, n));
         }
-        let start = i;
-        while i < b.len() && b[i] == b'`' {
-            i += 1;
-        }
-        let n = i - start;
-        // Find the closing run of exactly n backticks.
-        let mut j = i;
-        let mut close = None;
-        while j < b.len() {
-            if b[j] == b'`' {
-                let s = j;
-                while j < b.len() && b[j] == b'`' {
-                    j += 1;
-                }
-                if j - s == n {
-                    close = Some(j);
-                    break;
-                }
-            } else {
-                j += 1;
-            }
-        }
-        if let Some(end) = close {
+        i += n.max(1);
+    }
+    let mut closes: Vec<Option<usize>> = vec![None; runs.len()];
+    let mut last: HashMap<usize, usize> = HashMap::default();
+    for (r, &(_, n)) in runs.iter().enumerate().rev() {
+        closes[r] = last.insert(n, r);
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut copied = 0;
+    let mut r = 0;
+    while r < runs.len() {
+        if let Some(close) = closes[r] {
+            let (start, end) = (runs[r].0, runs[close].0 + runs[close].1);
             out.push_str(&line[copied..start]);
             out.push_str(&" ".repeat(line[start..end].chars().count()));
             copied = end;
-            i = end;
+            r = close;
         }
+        r += 1;
     }
     out.push_str(&line[copied..]);
     out
 }
 
-/// The YAML frontmatter between the leading `---` lines, if any.
-pub fn frontmatter(content: &str) -> Option<&str> {
+/// The YAML frontmatter between the leading `---` lines, if any, and where the body
+/// after it starts.
+pub fn split_frontmatter(content: &str) -> Option<(&str, usize)> {
     let rest = content.strip_prefix("---\n").or_else(|| content.strip_prefix("---\r\n"))?;
+    let start = content.len() - rest.len();
     let mut offset = 0;
     for line in rest.split_inclusive('\n') {
         if line.trim_end() == "---" {
-            return Some(&rest[..offset]);
+            return Some((&rest[..offset], start + offset + line.len()));
         }
         offset += line.len();
     }
     None
+}
+
+/// Only the YAML of [`split_frontmatter`].
+pub fn frontmatter(content: &str) -> Option<&str> {
+    split_frontmatter(content).map(|(fm, _)| fm)
 }
 
 /// A frontmatter key's value: a scalar, a flow list `[a, b]` or a block list of `- a`
@@ -305,6 +349,13 @@ mod tests {
     }
 
     #[test]
+    fn parentheses_in_the_destination() {
+        let (hard, soft) = links("[a](Meeting%20(Q1).md) ([b](b.md)) [c](<Meeting (Q2).md> \"T\") [d](d(1).md \"T\") [e](C%23%20notes.md)", "");
+        assert_eq!(hard, ["Meeting (Q1)", "b", "Meeting (Q2)", "d(1)", "C# notes"]);
+        assert!(soft.is_empty());
+    }
+
+    #[test]
     fn nested_brackets_in_link_text() {
         assert_eq!(links("[see [this]](a.md)", "").0, ["a"]);
     }
@@ -321,6 +372,39 @@ mod tests {
         assert!(!blanked.contains("[[a]]") && blanked.contains("[[b]]"));
         // An unclosed backtick is just text.
         assert_eq!(blank_code("a ` [b](b.md)"), "a ` [b](b.md)");
+    }
+
+    #[test]
+    fn code_blocks_in_lists_and_callouts() {
+        // Text, and which of the words in it must still be there.
+        let rows: [(&str, &str, &[&str]); 14] = [
+            ("list, 4 spaces", "- step\n    ```bash\n    if [[ -f x ]]; then #no\n    ```\n[[After]]", &["[[After]]"]),
+            ("list, tab", "1. step\n\t```\n\t[[x]] #no\n\t```\n[[After]]", &["[[After]]"]),
+            ("on the list line", "- ```\n  [[x]]\n  ```\n[[After]]", &["[[After]]"]),
+            ("on a numbered line", "1. ```sh\n   [[a]]\n   ```\n[[After]] #tag", &["[[After]]", "#tag"]),
+            ("on a numbered line with )", "12) ```\n    [[a]]\n    ```\n[[After]]", &["[[After]]"]),
+            ("callout", "> [!note]\n> ```sh\n> [[ -f x ]] #no\n> ```\n> [[Inside]]\n[[After]]", &["[[Inside]]", "[[After]]"]),
+            ("left open in a callout", "> ```\n> [[x]]\n\n[[After]]", &["[[After]]"]),
+            ("left open in a list", "- a\n    ```\n    [[x]]\n\nBack [[After]]", &["[[After]]"]),
+            ("left open, then another", "- ```\n  [[x]]\n- ```\n  [[y]]\n  ```\n- [[After]]", &["[[After]]"]),
+            ("at the margin", "```\n[[x]]\n```\n[[After]]", &["[[After]]"]),
+            ("left open at the margin", "```\n[[x]]\n\n[[y]]", &[]),
+            ("other fence inside", "~~~\n```\n[[x]]\n```\n~~~\n[[After]]", &["[[After]]"]),
+            ("longer fence", "````\n```\n[[x]]\n````\n[[After]]", &["[[After]]"]),
+            ("CRLF", "- ```\r\n  [[x]]\r\n\r\n  ```\r\n[[After]]\r\n", &["[[After]]"]),
+        ];
+        for (name, text, kept) in rows {
+            let blanked = blank_code(text);
+            assert_eq!(blanked.lines().count(), text.lines().count(), "{name}");
+            let left: Vec<&str> = blanked.split_whitespace().filter(|w| w.contains("[[") || w.contains('#')).collect();
+            assert_eq!(left, kept, "{name}");
+        }
+    }
+
+    #[test]
+    fn frontmatter_is_not_code() {
+        let text = "---\nfence: |\n  ```\ntags: [a]\n---\n#b `#c`\n";
+        assert_eq!(blank_code(text), "---\nfence: |\n  ```\ntags: [a]\n---\n#b     \n");
     }
 
     #[test]

@@ -16,6 +16,11 @@ const SMALL: usize = 50;
 const IDLE_ALPHA: f64 = 0.02;
 const IDLE_TICKS: u32 = 30;
 
+/// Whether node radii affect the layout of `n` nodes: huge graphs skip the collide force.
+pub(super) fn uses_radius(n: usize) -> bool {
+    n <= MASSIVE
+}
+
 /// d3's linear congruential generator, used for "jiggle" when points coincide.
 struct Lcg(u64);
 impl Lcg {
@@ -190,6 +195,11 @@ impl Simulation {
     pub fn set_mobile(&mut self, mobile: Vec<bool>) {
         self.mobile_idx = mobile.iter().enumerate().filter(|(_, m)| **m).map(|(i, _)| i as u32).collect();
         self.mobile = Some(mobile);
+    }
+
+    /// The nodes that may move, or `None` when all may.
+    pub(super) fn mobile(&self) -> Option<&[bool]> {
+        self.mobile.as_deref()
     }
 
     fn is_mobile(&self, i: usize) -> bool {

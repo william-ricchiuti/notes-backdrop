@@ -47,15 +47,34 @@ pub fn low_power_mode() -> bool {
     objc2_foundation::NSProcessInfo::processInfo().isLowPowerModeEnabled()
 }
 
+/// Whether macOS reports serious heat or worse.
+pub fn running_hot() -> bool {
+    objc2_foundation::NSProcessInfo::processInfo().thermalState().0 >= objc2_foundation::NSProcessInfoThermalState::Serious.0
+}
+
 /// Start at Login, through `SMAppService` (macOS 13+). Only works from the bundled
 /// app; a bare binary gets an error back.
 pub mod login {
     use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
-    pub fn enabled() -> bool {
+    fn status() -> SMAppServiceStatus {
         let service = unsafe { SMAppService::mainAppService() };
-        let status = unsafe { service.status() };
-        status == SMAppServiceStatus::Enabled
+        unsafe { service.status() }
+    }
+
+    pub fn enabled() -> bool {
+        status() == SMAppServiceStatus::Enabled
+    }
+
+    /// Whether it was switched off in System Settings, where only the user can switch it
+    /// back on.
+    pub fn needs_approval() -> bool {
+        status() == SMAppServiceStatus::RequiresApproval
+    }
+
+    /// Opens System Settings at Login Items.
+    pub fn open_system_settings() {
+        unsafe { SMAppService::openSystemSettingsLoginItems() };
     }
 
     pub fn set(on: bool) -> Result<(), String> {
@@ -79,7 +98,7 @@ pub fn open(path: &std::path::Path) {
     if let Some(url) = objc2_foundation::NSURL::from_file_path(path)
         && !objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url)
     {
-        eprintln!("could not open {}", path.display());
+        notice("Couldn't open the file", &format!("No app could open {}.", path.display()));
     }
 }
 

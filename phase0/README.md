@@ -24,7 +24,7 @@ covered, and its memory use is a fraction of the web version's. Two things need 
   dots drawn by the GPU, with a 30 fps cap and a pause when covered.
 - `measure.sh`: average CPU over a 30–40 s window after warm-up (percent of one core) and memory
   footprint at the end (`footprint`, which counts graphics memory too).
-- Your real vault (`Willy-AI`): 2,801 notes, 9,036 links. It was only read, never changed.
+- A real vault of about 2,800 notes and 9,000 links. It was only read, never changed.
 
 ## Results
 

@@ -25,8 +25,8 @@ Both functions are private SkyLight (CoreGraphics Services) API. The Mac App Sto
 scanner rejects binaries that import private symbols, and these were imported even though
 nothing calls `set_blur`: Rust keeps the reference because `set_blur` is a public method,
 and LTO did not drop it. Checked with
-`nm -u "dist/appstore/Vault Wallpaper.app/Contents/MacOS/vault-wallpaper" | grep -E "CGS|_SL"`:
-before the patch it listed `_CGSMainConnectionID`, `_CGSSetWindowBackgroundBlurRadius` and
+`nm -u "dist/appstore/Notes Backdrop.app/Contents/MacOS/notes-backdrop" | grep -E "CGS|_SL"`
+(the app had another name then): before the patch it listed `_CGSMainConnectionID`, `_CGSSetWindowBackgroundBlurRadius` and
 `_CGShieldingWindowLevel`; after, only `_CGShieldingWindowLevel`, which is public
 CoreGraphics API (2026-11-08).
 
@@ -76,11 +76,13 @@ goes into winit's delegate (2026-11-23).
    `[patch.crates-io]`, and you are done, provided the new winit can report a reopen
    (patch 5); otherwise keep vendoring it for that.
 2. Otherwise copy the new crate from `~/.cargo/registry/src/*/winit-<version>/` (the files
-   listed above), strip the same `Cargo.toml` tables, and redo the two edits: delete the
+   listed above), strip the same `Cargo.toml` tables, and redo the edits: delete the
    private `extern` declarations in `ffi.rs`, empty `set_blur` in `window_delegate.rs`,
    delete the undocumented cursors in `cursor.rs` and the `_wantsKeyDownForEvent:` override in
    `view.rs`. Remove any import the compiler then reports unused. Re-add the reopen hook
    (5, 6) unless the new winit has its own reopen event; then use that in `crates/app`.
 3. Build the App Store app (`packaging/appstore/build.sh --dry-run`) and run the `nm` check
-   above, plus `strings -a <binary> | grep -E '^_[a-zA-Z]+[A-Z:]'` for leading-underscore
+   above. It has to print `_CGShieldingWindowLevel` and nothing else; no output at all means it
+   didn't read the app's binary (check the path), not that the check passed. Then run
+   `strings -a <binary> | grep -E '^_[a-zA-Z]+[A-Z:]'` for leading-underscore
    selectors. Update the version and commit hash at the top of this file.

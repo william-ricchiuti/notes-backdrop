@@ -61,12 +61,12 @@ The 13.0 floor comes from the plist alone. The script deliberately unsets
 `--target` breaks proc-macro crates (`E0463 can't find crate for thiserror_impl`). Cargo does not
 rebuild when that variable changes, so if you hit E0463 after setting it, run `cargo clean`.
 
-It honours `CARGO_TARGET_DIR`. The icon, `icon/icon-1024.png`, is drawn by code (a constellation
-on a night sky over a Dock: the wallpaper the app makes) and committed; the script turns it into `AppIcon.icns`
-with `sips` and `iconutil`. To redraw it:
+It honours `CARGO_TARGET_DIR`. The icon, `icon/icon-1024.png`, is rendered from `icon/icon.svg` (a small
+graph of notes on a night sky over a Dock) and committed; the script turns it into `AppIcon.icns`
+with `sips` and `iconutil`. After changing the SVG, render it again (needs Google Chrome):
 
 ```bash
-cargo run --release -p vw-render --example app_icon -- packaging/icon/icon-1024.png
+packaging/icon/render-icon.sh
 ```
 
 Then run `packaging/icon/make-appiconset.sh`, which writes the Xcode project's App Icon
@@ -153,7 +153,7 @@ if it is lost, installed copies can't accept any later update. Never commit it.
 ### Appcast: `make-appcast.sh`
 
 ```bash
-packaging/make-appcast.sh <dmg> [<version>] [--out <file>] [--unsigned]
+packaging/make-appcast.sh <dmg> [<version>] [--out <file>] [--notes <file>] [--unsigned]
 ```
 
 Run it after the DMG is signed, notarized and stapled: the signature covers the exact bytes
@@ -177,6 +177,16 @@ file keys) and stops with the reason (`docs/sparkle-e2e.md`, "CI signing path").
 rejects such a feed. Upload `appcast.xml` to the `appcast` release, after the DMG it points to is published.
 
 Sparkle compares `CFBundleVersion` (the build number), so every release needs a higher one.
+`release.sh` reads the published feed before building and stops unless the new number is higher
+than every one in it; `make-appcast.sh` refuses a lower one too.
+
+`--notes <file>` puts a Markdown file in the feed as the update window's "what's new";
+`release.sh` passes the version's changelog section.
+
+**Betas after a stable version.** A version with a `-` goes on Sparkle's `beta` channel once the
+feed holds a stable version. Only an app that asks for that channel is offered it, and no app
+does yet, so such a beta reaches people through GitHub alone. While every version is a beta they
+stay on the default channel, the one 1.0.0-beta.2 looks at; stable versions always do.
 
 Check the result:
 
@@ -245,9 +255,10 @@ In order, it:
 
 1. checks, first of all, that `SPARKLE_PUBLIC_ED_KEY` in `sparkle.env` isn't the
    `REPLACE_WITH_…` placeholder, that no `VW_SPARKLE_*` test override is set and that
-   `CHANGELOG.md` has a `## [<version>]` section; then the tools, a clean tree,
-   `VW_SIGN_IDENTITY`, notary credentials, `make-appcast.sh`, the build number
-   (`build-number.sh`) and `notices.sh --check` (a real run stops if cargo-about isn't
+   `CHANGELOG.md` has a `## [<version>]` section with something in it; then the tools, a clean
+   tree, `VW_SIGN_IDENTITY`, notary credentials, `make-appcast.sh`, the build number
+   (`build-number.sh`, and higher than the published feed's), that CI passed on this commit
+   (`ci-green.sh`; `--no-ci-check` releases anyway) and `notices.sh --check` (a real run stops if cargo-about isn't
    installed; a dry run only warns)
 2. sets `version` in `crates/app/Cargo.toml` and updates `Cargo.lock`
 3. runs `build-app.sh` with `VW_FEATURES=updater` (the direct build has Sparkle; the App Store
@@ -260,7 +271,8 @@ In order, it:
 7. writes the release notes from `CHANGELOG.md`, prints the version and `CFBundleVersion`,
    and prints the `git`, `gh release create`, feed upload and `bump-cask.sh` commands to run
 
-It uploads nothing.
+It uploads nothing. If it fails it puts `Cargo.toml` and `Cargo.lock` back, so it can be run
+again as it is.
 
 `--dry-run` skips signing, notarizing and the App Store upload. It builds an unsigned DMG and
 an unsigned appcast holding only this version. Checks that would stop a real run (the
@@ -269,9 +281,14 @@ placeholder key, a missing changelog section, a build number from a branch) prin
 "do not publish". It also puts `Cargo.toml` and `Cargo.lock` back when it exits.
 `--no-appstore` skips step 6; CI uses it.
 
-The same script runs in CI (`.github/workflows/release.yml`) when a `v*` tag is pushed. If a
+The same script runs in CI (`.github/workflows/release.yml`) when a `v*` tag is pushed, in two
+halves: one job runs `build-app.sh` with no secrets, and another, which compiles nothing, runs
+`release.sh --prebuilt --no-appcast` and then makes the feed from the published DMG. If a
 release with the DMG already exists, CI does nothing, so publishing from the Mac and pushing
-the tag don't collide.
+the tag don't collide. "Re-run failed jobs" does whatever is still missing.
+
+`packaging/tests/*.sh` test these scripts on Linux or macOS, with stand-ins for signing,
+notarizing, `gh` and Sparkle's tools. `.github/workflows/checks.yml` runs them.
 
 ### Interfaces with the other packaging scripts
 
@@ -282,8 +299,10 @@ These are agreed between sessions. If you change one, change `release.sh` too.
 | `build-app.sh` | packaging + Sparkle session | `VW_FEATURES` unset: direct build (`updater`, Sparkle.framework embedded); `VW_FEATURES=` (set, empty): App Store build, no Sparkle; any list containing `updater` embeds Sparkle. `release.sh` sets `VW_FEATURES=updater` explicitly | `dist/Notes Backdrop.app` |
 | `notarize.sh` | packaging | `notarize.sh [<app or dmg>]`; `VW_NOTARY_PROFILE=<profile>`, or `VW_NOTARY_KEY_PATH` + `VW_NOTARY_KEY_ID` + `VW_NOTARY_ISSUER` (API key, used by CI) | the app or DMG, stapled |
 | `build-number.sh` | release safety | sourced; `vw_build_number <root>` sets `BUILD_NUMBER` or fails (shallow clone, `HEAD` not on `origin/main`); `VW_BUILD_NUMBER`, `VW_BUILD_FROM_ANY_COMMIT` | |
+| `feed.sh` | release safety | sourced; reads the published feed (`vw_fetch_feed`, `vw_feed_highest_build`, ...) | |
+| `ci-green.sh` | release safety | `ci-green.sh [--wait <minutes>] [<commit>]`, needs `gh`; exit 0 only when CI passed on that code | |
 | `notices.sh` | release safety | `notices.sh [--check]`, needs cargo-about | `THIRD-PARTY-NOTICES.txt` |
-| `make-appcast.sh` | Sparkle session | `make-appcast.sh <dmg> [<version>] [--out <file>] [--unsigned]`; version defaults to the DMG app's `VWVersion`. Key source, in order: `VW_SPARKLE_PRIVATE_KEY` (base64 seed; CI's `SPARKLE_PRIVATE_KEY` secret), `VW_SPARKLE_KEY_FILE` (path), then the login Keychain. Prints the appcast path on its last stdout line | default `dist/appcast/appcast.xml`; `release.sh` passes `--out dist/appcast.xml` |
+| `make-appcast.sh` | Sparkle session | `make-appcast.sh <dmg> [<version>] [--out <file>] [--notes <file>] [--unsigned]`; version defaults to the DMG app's `VWVersion`. Key source, in order: `VW_SPARKLE_PRIVATE_KEY` (base64 seed; CI's `SPARKLE_PRIVATE_KEY` secret), `VW_SPARKLE_KEY_FILE` (path), then the login Keychain. Prints the appcast path on its last stdout line | default `dist/appcast/appcast.xml`; `release.sh` passes `--out dist/appcast.xml` |
 | `appstore/build.sh` | App Store session | `build.sh [--dry-run]` (dry run: ad-hoc signed, unsigned pkg). A real build needs `VW_TEAM_ID`, `VW_APP_IDENTITY`, `VW_INSTALLER_IDENTITY`, `VW_PROVISIONING_PROFILE`, else exit 2. Reads the version from `crates/app/Cargo.toml`, so it runs after the bump | `dist/appstore/Notes-Backdrop-<short>-<build>.pkg`, path on the last stdout line |
 | `homebrew/bump-cask.sh` | release automation | `bump-cask.sh <version> <dmg> [tap-dir]` | edits `<tap-dir>/Casks/notes-backdrop.rb` |
 
@@ -293,9 +312,9 @@ The feed (`SUFeedURL`) is
 `https://github.com/william-ricchiuti/notes-backdrop/releases/download/appcast/appcast.xml`:
 one fixed `appcast` release whose `appcast.xml` each release replaces, after its DMG is up.
 
-Every release that updates the feed reaches Sparkle users, pre-release or not: the
-`--prerelease` flag (CI sets it for every version with a `-`) only affects GitHub's page
-and "latest". To hold a release back from auto-update, don't upload its appcast (skip
+Until the first stable version, every release that updates the feed reaches Sparkle users,
+pre-release or not: the `--prerelease` flag (CI sets it for every version with a `-`) only
+affects GitHub's page and "latest". After it, betas go on the `beta` channel (above). To hold a release back from auto-update, don't upload its appcast (skip
 step 3 of `release.sh`'s printed commands). CI always publishes the feed; to take a
 release back out, download `appcast.xml` from the `appcast` release, delete that version's
 `<item>` and upload the file again with `gh release upload appcast appcast.xml --clobber`.
@@ -303,8 +322,10 @@ release back out, download `appcast.xml` from the `appcast` release, delete that
 ## Homebrew
 
 `homebrew/notes-backdrop.rb` is the cask template, with `auto_updates true` because Sparkle
-updates the app. `homebrew/bump-cask.sh` copies it into a clone of
-`william-ricchiuti/homebrew-tap` and sets `version` and `sha256`. To check it locally without
+updates the app. `homebrew/bump-cask.sh` writes it into a clone of
+`william-ricchiuti/homebrew-tap` with `version` and `sha256` set, replacing what is there, so
+change the cask here and not in the tap. Once the cask is at a stable version it leaves betas
+out. To check it locally without
 publishing anything:
 
 ```bash

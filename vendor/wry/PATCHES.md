@@ -55,6 +55,15 @@ App Store upload scanner (ITMS-90338) can flag private API names.
 2. Otherwise copy the new crate from `~/.cargo/registry/src/*/wry-<version>/` (the files
    listed above), strip the same `Cargo.toml` tables and the `tao/x11` feature entry, and
    delete the same `setValue_forKey` calls.
-3. Build the App Store app (`packaging/appstore/build.sh --dry-run`) and check
-   `strings -a "dist/appstore/Vault Wallpaper.app/Contents/MacOS/vault-wallpaper" | grep -E 'drawsBackground|allowsPictureInPicture|fullScreenEnabled'`
-   finds nothing. Update the version and commit hash at the top of this file.
+3. Build the App Store app (`packaging/appstore/build.sh --dry-run`) and run this. It has to
+   print `ok`; a missing binary counts as a failure, not as nothing found.
+
+   ```bash
+   BIN="dist/appstore/Notes Backdrop.app/Contents/MacOS/notes-backdrop"
+   if [ ! -s "$BIN" ]; then echo "FAILED: no binary at $BIN"
+   elif strings -a "$BIN" | grep -E 'drawsBackground|allowsPictureInPicture|fullScreenEnabled'; then
+     echo "FAILED: private names above"
+   else echo ok; fi
+   ```
+
+   Update the version and commit hash at the top of this file.

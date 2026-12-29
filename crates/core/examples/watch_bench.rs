@@ -2,14 +2,16 @@
 //! created and then removed): `cargo run --release --example watch_bench -- <vault>`
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use vw_core::vault::{Vault, VaultOptions, watch};
+use vw_core::vault::{Vault, VaultEvent, VaultOptions, watch};
 fn main() {
     let root = std::path::PathBuf::from(std::env::args().nth(1).expect("vault path"));
     let vault = Vault::scan(&root, VaultOptions::default());
     let n = vault.len();
     let (tx, rx) = mpsc::channel();
-    let _w = watch(vault, move |g| {
-        let _ = tx.send((Instant::now(), g.nodes.len()));
+    let _w = watch(vault, move |e| {
+        if let VaultEvent::Graph(g) = e {
+            let _ = tx.send((Instant::now(), g.nodes.len()));
+        }
     })
     .expect("watch");
     std::thread::sleep(Duration::from_millis(500));

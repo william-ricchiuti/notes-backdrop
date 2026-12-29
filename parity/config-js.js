@@ -112,7 +112,12 @@ function expectFile(raw) {
     else if (k === 'port') ok = attempt(() => P.sanitizePersistedConfig({ vaultPath: VAULT, port: v })).ok;
     else if (P.VALIDATORS[k]) ok = attempt(() => P.sanitizeConfigPatch({ [k]: v })).ok;
     else continue; // unknown: ignored by both
-    if (ok) kept[k] = v; else issues.push(k);
+    if (ok) { kept[k] = v; continue; }
+    issues.push(k);
+    // Rust keeps the usable entries of these two, and reads a lone string as a list of one.
+    const usable = (key, val) => attempt(() => P.sanitizeConfigPatch({ [key]: val })).ok;
+    if (k === 'ignorePaths') kept[k] = (Array.isArray(v) ? v : [v]).filter(p => usable(k, [p]));
+    if (k === 'tagColors' && isObj(v)) kept[k] = Object.fromEntries(Object.entries(v).filter(([t, c]) => usable(k, { [t]: c })));
   }
   const hadVault = 'vaultPath' in kept;
   const value = strip(P.sanitizePersistedConfig({ vaultPath: VAULT, ...kept }));

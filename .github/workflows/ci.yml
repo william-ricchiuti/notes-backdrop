@@ -8,10 +8,14 @@
 # and why a new push cancels the run still going for the same PR.
 name: CI
 
+# The Linux checks (scripts, Obsidian plugin) are in checks.yml.
 on:
   pull_request:
+    # Only what no Rust test or build reads (vendored crates do read their own .md files).
+    # packaging/ci-green.sh has the same list.
     paths-ignore:
-      - "**.md"
+      - "*.md"
+      - "packaging/**/*.md"
       - "docs/**"
       - "obsidian-plugin/**"
   # Pushes to main run it too, only so the Rust cache gets saved (save-if below): PR runs
@@ -20,7 +24,8 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - "**.md"
+      - "*.md"
+      - "packaging/**/*.md"
       - "docs/**"
       - "obsidian-plugin/**"
   workflow_dispatch:
@@ -72,19 +77,22 @@ jobs:
             echo "::notice::crates/app has no 'updater' feature yet; testing the default feature set only"
           fi
 
-      - name: clippy (default features)
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
+      # Tests first, and each step runs even when an earlier one failed, so a new clippy
+      # warning can't hide a broken test.
       - name: test (default features)
         run: cargo test --workspace --locked
 
-      - name: clippy (updater)
-        if: steps.features.outputs.updater == 'true'
-        run: cargo clippy --workspace --all-targets --locked --features notes-backdrop/updater -- -D warnings
-
       - name: test (updater)
-        if: steps.features.outputs.updater == 'true'
+        if: ${{ !cancelled() && steps.features.outputs.updater == 'true' }}
         run: cargo test --workspace --locked --features notes-backdrop/updater
+
+      - name: clippy (default features)
+        if: ${{ !cancelled() && steps.features.outcome == 'success' }}
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: clippy (updater)
+        if: ${{ !cancelled() && steps.features.outputs.updater == 'true' }}
+        run: cargo clippy --workspace --all-targets --locked --features notes-backdrop/updater -- -D warnings
 
       # cargo-about for packaging/notices.sh. Installed into ~/.cargo/bin, which rust-cache
       # saves, so a warm cache skips the build. Pinned: another version may word the notices

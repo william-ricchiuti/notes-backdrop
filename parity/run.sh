@@ -4,6 +4,8 @@
 #
 #   parity/run.sh <path-to-notes-backdrop-web> [extra vault [ignore...]]
 #
+# The config check needs web v1.2.0; set CONFIG_WEB to that checkout (see README.md).
+#
 # Always checks the generated edge-case fixture (with and without unresolved links).
 # An extra vault, such as your real one, is checked too when given.
 set -euo pipefail
@@ -34,7 +36,7 @@ check "fixture" "$work/fixture" --ignore templates --ignore archive/old
 check "fixture, no unresolved" "$work/fixture" --ignore templates --ignore archive/old --no-unresolved
 check "fixture, no ignores" "$work/fixture"
 
-printf '%-32s ' "config"; node "$here/config-js.js" "$web" || fail=1
+printf '%-32s ' "config"; node "$here/config-js.js" "${CONFIG_WEB:-$web}" || fail=1
 
 if [ $# -ge 2 ]; then
   vault=$2; shift 2
