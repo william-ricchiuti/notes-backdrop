@@ -34,9 +34,6 @@ Open the app and choose a folder. After that, look for an icon of three linked d
 bar: Settings and everything else are there. If you can't see it, open the app again and
 Settings opens.
 
-This page describes the next version. The ones you can get today don't have everything in it yet:
-the [changelog](CHANGELOG.md) lists the differences under *Unreleased*.
-
 ## Looks
 
 | Look | What it draws |
